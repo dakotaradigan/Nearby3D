@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="An experimental location-to-3D keepsake project."><title>Nearby in 3D</title><link rel="stylesheet" href="./styles.css"></head>
+<body><main><header><p class="eyebrow">A location-to-3D experiment</p><h1>Nearby in 3D</h1><p>Little places, made tangible.</p></header>
+      <section class="home-clay" aria-label="A little piece of home">
+        <div id="home-clay-stage" class="home-clay-stage">
+          <img id="home-clay-art" class="home-clay-art" src="./clay/seattle.webp" width="1254" height="1254" alt="A clay Space Needle with evergreen trees and blue water." />
+          <button id="home-clay-orbit" class="home-clay-orbit" type="button" aria-label="Explore the 3D Space Needle. Drag or use arrow keys to rotate; Home resets the view." hidden>
+            <canvas id="home-clay-canvas" aria-hidden="true"></canvas>
+          </button>
+        </div>
+        <p class="home-clay-caption"><span id="home-clay-label">Space Needle · Seattle</span><span id="home-clay-hint">Loading 3D…</span></p>
+        <p id="home-clay-source" class="home-clay-source" hidden></p>
+        <div class="home-clay-links">
+          <details id="home-clay-place" class="home-clay-place" open>
+            <summary>Choose a place</summary>
+            <form id="home-clay-form" class="home-clay-form">
+              <label class="sr-only" for="home-clay-input">City, ZIP code or specific place</label>
+              <div class="home-clay-entry">
+                <input id="home-clay-input" type="text" placeholder="City, ZIP, park or storefront" maxlength="120" autocomplete="off" enterkeyhint="go" required />
+                <button id="home-clay-submit" type="submit">Go</button>
+              </div>
+            </form>
+            <p id="home-clay-status" class="home-clay-status" role="status" aria-live="polite" hidden></p>
+          </details>
+          <details id="home-clay-gift" class="home-clay-gift" hidden>
+            <summary>Keep it</summary>
+            <p id="home-clay-gift-intro">A little piece of Seattle, from Nearby in 3D.</p>
+            <div class="home-clay-gift-actions">
+              <button id="home-clay-download" type="button">Take the 3D model</button>
+              <button id="home-clay-copy-prompt" type="button">Copy style prompt</button>
+            </div>
+            <p class="home-clay-gift-format">3D model + prompt · ZIP</p>
+            <details id="home-clay-prompt-details">
+              <summary>View style prompt</summary>
+              <label class="sr-only" for="home-clay-prompt">Reusable clay style prompt</label>
+              <textarea id="home-clay-prompt" rows="5" readonly spellcheck="false"></textarea>
+            </details>
+            <p id="home-clay-gift-status" class="home-clay-gift-format" role="status" aria-live="polite"></p>
+          </details>
+        </div>
+      </section>
+
+
+<footer><p>Seattle is the saved demo. New sculptures require a configured generation service.</p><p>Walking mode and exact storefront photos are planned; they are not enabled in this prototype.</p><a href="./sources.html">Sources and model notes</a></footer></main>
+<script src="./clay-gift.js"></script><script src="./clay-viewer.js"></script><script src="./clay-showcase.js"></script></body></html>
