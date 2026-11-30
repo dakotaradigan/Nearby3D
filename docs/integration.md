@@ -1,6 +1,14 @@
 # Build with Nearby3D
 
-Nearby3D provides reusable mesh-building, viewer, and location primitives, plus an example Node place service. Combine them into **place lookup → mapped outline → clay mesh → rotatable viewer → GLB download**, or use individual pieces with your own data. Mesh creation runs locally; you supply the application's backend, hosting, data sources, and any provider accounts. The package does not include credentials, service credits, or hosted API access.
+Nearby3D provides composable tools for building clay-style 3D experiences from location data. Generate a mesh from GeoJSON, display a GLB, or connect location updates to your app. The example combines these tools into **place lookup → mapped outline → clay mesh → rotatable viewer → GLB download**.
+
+| Import | Use it for |
+| --- | --- |
+| `nearby3d/sculpture` | Create a Three.js Group from a mapped polygon and export GLB bytes. |
+| `nearby3d` | Display and rotate a GLB in a browser container. |
+| `nearby3d/location` | Request opt-in browser location and manage foreground updates. |
+| `nearby3d/experience` | Coordinate place lookup, mesh creation, selection, and display. |
+| `nearby3d/server` | Resolve place queries with the example Photon/Overpass connector. |
 
 ## Install
 
@@ -47,7 +55,7 @@ State statuses are `loading`, `idle`, `searching`, `building`, `ready`, and `err
 
 ## Mount the Node service
 
-`npm run dev` serves the frontend and `/api/places` in your own local process. The route is not a Nearby3D-hosted API. For an existing Node app:
+`npm run dev` serves the frontend and `/api/places` locally. Mount the same handler in an existing Node app:
 
 ```js
 import { createServer } from "node:http";
@@ -72,11 +80,11 @@ The handler accepts `GET /api/places?query=Kyoto%2C%20Japan` or `GET /api/places
 
 For non-HTTP use, call `await service.search({ query: "98038" })` or `await service.search({ latitude, longitude, signal })`. Results include `center`, `label`, `places`, `attribution`, and an optional coverage warning. Each place has an OSM ID, name, kind, distance, source URL, address when mapped, and a GeoJSON Polygon. Buildings also include height and its source. A shop in a shared building includes a separate building source and explanatory note.
 
-The example defaults connect anonymously to public Photon and Dresel Overpass services; this specific path requires no provider key. Those third parties provide shared capacity under their own usage policies, with no guaranteed availability. The example allows one lookup at a time, at least two seconds apart; public map responses have a bounded, five-minute memory cache. No device-location or typed-query cache is written to disk.
+The example uses public Photon and Dresel Overpass endpoints. It allows one lookup at a time, at least two seconds apart, and caches public map responses in memory for up to five minutes. Device locations and typed queries are not cached to disk. See [Provider setup](providers.md) for service requirements and configuration.
 
 ## Bring your own data and services
 
-For the local map example, deploy or arrange access to a Photon-compatible geocoder and an Overpass interpreter, then replace these example URLs with your endpoints before starting the app:
+Set a Photon-compatible search endpoint and an Overpass interpreter endpoint before starting the app. Replace these example URLs with your deployment's URLs:
 
 ```sh
 export NEARBY3D_GEOCODER_URL='https://geocoder.example/api/'
@@ -84,9 +92,9 @@ export NEARBY3D_OVERPASS_URL='https://maps.example/api/interpreter'
 npm run dev
 ```
 
-Self-hosted HTTP endpoints are also supported. With the packaged service, pass the same URLs as `createPlaceService({ geocoderUrl, overpassUrl })`, as shown above. These options change endpoints; they do not install a service, provide credentials, or translate another provider's API. Google Maps is not a Photon-compatible URL. If your provider requires authentication, implement it in your own server-side adapter or authenticated proxy; there is no generic API-key setting for this map connector.
+Self-hosted HTTP endpoints are also supported. With the packaged service, pass the URLs as `createPlaceService({ geocoderUrl, overpassUrl })`, as shown above. Each endpoint must implement the expected protocol; Google Maps requires the separate Python adapter rather than a Photon URL. Handle provider authentication in a server-side adapter or proxy. See [Provider setup](providers.md) for the available integrations.
 
-For another map source, provide your own `/api/places` route using the response shape above, or pass your GeoJSON polygons directly to `createPlaceSculpture`. The builder and GLB exporter make no provider requests. You can likewise use the viewer with GLBs you already have. Keep endpoint configuration and credentials on your server, retain the data's attribution, and choose hosting/provider capacity appropriate to your app.
+To use another map source, implement `/api/places` with the response shape above, or pass its GeoJSON polygons directly to `createPlaceSculpture`. The builder and GLB exporter run locally without provider requests. The viewer also accepts existing GLBs. Retain the data's attribution when displaying or exporting models.
 
 ## Download the current mesh
 
@@ -134,4 +142,4 @@ Connect `createLocationTracker` to explicit location buttons and pass accepted f
 
 ## Optional AI studio
 
-The Python service's `/studio.html` and `/api/clay/*` routes are separate from this Node map service. They support Google place lookup, optional Jev ranking, and paid Meshy text-to-3D generation using your own accounts, server-side keys, credits, and hosting. Configure your credentials through that studio's `.env.example`; they are not supplied by Dakota or consumed by the Node map example. The studio does not provide `/api/places`. Photo-based reconstruction additionally needs suitable reference imagery and a corresponding image-to-3D integration; Google imagery is not authorized reconstruction input simply because it can be viewed.
+The Python studio exposes `/studio.html` and `/api/clay/*` for Google place lookup, optional Jev ranking, and Meshy text-to-3D generation. Configure server-side credentials and generation limits using [Provider setup](providers.md). The studio uses a separate API from `/api/places`; its text-to-3D models are interpretations, not verified storefront reconstructions. Live paid generation has not been verified end to end.

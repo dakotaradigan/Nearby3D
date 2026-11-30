@@ -1,8 +1,8 @@
 # Location → nearby place → 3D
 
-The reusable location controller connects browser permission and position updates to your app's logic. The included local example wires it to place lookup and mesh generation: run `npm run dev` with Node 18+, then open `http://127.0.0.1:8090`. Its anonymous public Photon/Dresel map connectors require internet access but no provider key or dependency install. They do not use Dakota's accounts or a hosted Nearby3D API.
+`createLocationTracker` supplies browser position updates to your app, with opt-in permission, movement thresholds, and lifecycle cleanup. Use its callback for a game, check-in, or nearby-place experience.
 
-You host `/api/places` and choose your data sources for your own app. A static file server alone does not provide that route; see [bring your own services](integration.md#bring-your-own-data-and-services). The location controller and local mesh builder can also be used independently of those example connectors.
+To try it with place lookup and mesh generation, run `npm run dev` with Node 18+ and open `http://127.0.0.1:8090`. The example serves `/api/places` and uses public Photon/Dresel map endpoints. See [integration](integration.md) to mount the route in your application and [Provider setup](providers.md) to configure data services. A static file server alone does not provide the lookup route.
 
 ## Visitor controls
 
@@ -53,7 +53,7 @@ stopButton.onclick = () => location.stop();
 // nearby.dispose();
 ```
 
-Supply the referenced buttons/status element and mount the packaged place service in your own backend as described in [integration](integration.md). The tracker itself performs no network calls; `nearby.search(position)` sends the accepted fix to your app's server. If your backend uses a paid map or generation provider, supply your own server-side credentials and account.
+Supply the referenced buttons/status element and mount the place service as described in [integration](integration.md). The tracker itself performs no network calls; `nearby.search(position)` sends the accepted fix to the configured application endpoint.
 
 ## Tracker API and lifecycle
 
@@ -69,6 +69,6 @@ Tracking stops when the page is hidden or navigated away, and never restarts aut
 
 The tracker retains only the last accepted fix in memory for movement filtering and clears it on stop. The app sends coordinates to its own server for a nearby lookup. Overpass receives a surrounding map area rounded to a 0.01-degree grid, rather than raw device coordinates. Typed search text goes to Photon. Public map responses are cached in server memory for up to five minutes, with a bounded entry count; device coordinates and search text are not saved as a cache or route.
 
-The included server does not log requests. If you integrate another server or proxy, avoid logging location-bearing query strings. The example's public map providers have their own usage and privacy policies: [Photon](https://github.com/komoot/photon#demo-server), [Dresel](https://ovp.dresel.systems/en/faq.html). Their anonymous endpoints are shared example sources with no availability guarantee. Tell visitors which providers your app uses before they enable location, and restrict typed input to public places rather than confidential information.
+The included server does not log requests. When integrating another server or proxy, exclude location-bearing query strings from access logs and explain provider lookups before visitors enable location. The example uses the [Photon](https://github.com/komoot/photon#demo-server) and [Dresel](https://ovp.dresel.systems/en/faq.html) usage and privacy policies; public endpoints have shared capacity and no availability guarantee. Use public-place names rather than confidential information in typed searches.
 
 The built result uses mapped geometry. A specific shop can be tied to its mapped building, but its facade, branding, or entrance is not reconstructed from GPS. See [walking mode](walking-mode.md) for these boundaries and the separate photo-based direction.
