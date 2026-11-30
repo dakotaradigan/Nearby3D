@@ -1,0 +1,34 @@
+{
+  "test": "Private Google Place Details and Place Photos verification",
+  "checkedAt": "2026-11-29",
+  "results": [
+    {
+      "zip": "98038",
+      "place_id": "ChIJqW5zUpNhkFQR5DJSmC3d7xo",
+      "label": "The Hobart Yellow Submarine",
+      "address": "22653 276th Ave SE, Maple Valley, WA 98038, USA",
+      "photos_returned": 4,
+      "verified_matching_place_id": true,
+      "preview_count_checked": 1,
+      "visual_observation": "Preview clearly shows the yellow roadside submarine sculpture."
+    },
+    {
+      "zip": "98074",
+      "place_id": "ChIJI7qSTiZukFQRckW6iI53TQ0",
+      "label": "Pine Lake Park",
+      "address": "2401 228th Ave SE, Sammamish, WA 98075, USA",
+      "photos_returned": 10,
+      "verified_matching_place_id": true,
+      "preview_count_checked": 2,
+      "visual_observation": "Previews show the playground and a lake/dock view partly obscured by trees. A clearer view of the selected feature is needed for a faithful model."
+    }
+  ],
+  "requirements": [
+    "Select only a Google-verified place ID with matching coordinates.",
+    "Fetch photo references fresh for that same place ID.",
+    "Require a relevant, usable view of the specific subject; photo availability alone is insufficient.",
+    "Current Jev integration is text-based; use a visual review step for image relevance.",
+    "Google photo availability does not establish permission to use the photograph for 3D generation. Use appropriately licensed generation references."
+  ],
+  "scope": "No website changes or 3D generation. Temporary Railway function deleted."
+}
