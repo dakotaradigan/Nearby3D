@@ -17,7 +17,7 @@ class StandaloneTests(unittest.IsolatedAsyncioTestCase):
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
                 page = await client.get('/')
                 self.assertEqual(page.status_code, 200)
-                self.assertIn('Nearby in 3D', page.text)
+                self.assertIn('Nearby3D', page.text)
                 self.assertNotIn('ask-bar', page.text)
                 model = await client.get('/clay/seattle.glb')
                 self.assertEqual(model.content[:4], b'glTF')

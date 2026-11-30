@@ -1,4 +1,4 @@
-# Nearby in 3D
+# Nearby3D
 
 This is a standalone experimental project, extracted from Dakota Radigan's portfolio. Do not change or deploy the portfolio while working here.
 

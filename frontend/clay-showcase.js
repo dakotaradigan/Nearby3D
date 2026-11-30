@@ -167,7 +167,7 @@
       const zip = window.ClayGift.makeZip([
         { name: "a-little-piece-of-home.glb", content: new Uint8Array(modelBytes) },
         { name: "style-prompt.txt", content: stylePrompt },
-        { name: "read-me.txt", content: `A little piece of ${currentLabel}, from Nearby in 3D.\n\nA real textured GLB and clay style prompt. Open the GLB in a compatible 3D viewer to explore every side.\n\n${generated ? "Generated with Meshy from the included subject prompt and a handmade-clay texture brief." : "The original clay reference was AI-generated for this concept; Meshy through Higgsfield reconstructed the 3D mesh, then it was optimized for the web."} The sculpture is an artistic interpretation, not an architectural survey.\n\nNearby in 3D — standalone prototype\n` }
+        { name: "read-me.txt", content: `A little piece of ${currentLabel}, from Nearby3D.\n\nA real textured GLB and clay style prompt. Open the GLB in a compatible 3D viewer to explore every side.\n\n${generated ? "Generated with Meshy from the included subject prompt and a handmade-clay texture brief." : "The original clay reference was AI-generated for this concept; Meshy through Higgsfield reconstructed the 3D mesh, then it was optimized for the web."} The sculpture is an artistic interpretation, not an architectural survey.\n\nNearby3D — standalone prototype\n` }
       ]);
       const url = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
       const link = document.createElement("a");

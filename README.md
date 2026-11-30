@@ -1,4 +1,4 @@
-# Nearby in 3D
+# Nearby3D
 
 Turn a place into a small, rotatable 3D keepsake. This is an independent experiment extracted from [Dakota Radigan's portfolio](https://github.com/dakotaradigan/AI_Resume), not a new feature on the portfolio homepage.
 

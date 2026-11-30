@@ -27,7 +27,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
         finally:
             await app.state.clay.close()
 
-    app = FastAPI(title="Nearby in 3D", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
+    app = FastAPI(title="Nearby3D", lifespan=lifespan, docs_url=None, redoc_url=None, openapi_url=None)
     app.state.settings = settings
     app.state.clay = ClayService(settings)
     app.state.limiter = RateLimiter()
@@ -52,7 +52,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
 
     @app.get("/health")
     async def health():
-        return {"status": "ok", "project": "nearby-in-3d"}
+        return {"status": "ok", "project": "Nearby3D"}
 
     app.include_router(router)
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")
