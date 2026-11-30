@@ -1,0 +1,27 @@
+.nearby3d {
+  position: relative;
+  width: 100%;
+  aspect-ratio: 1;
+}
+.nearby3d [hidden] { display: none !important; }
+.nearby3d__poster,
+.nearby3d__orbit,
+.nearby3d__orbit canvas {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+.nearby3d__poster { object-fit: contain; }
+.nearby3d__orbit {
+  position: absolute;
+  inset: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  border-radius: 8px;
+  cursor: grab;
+  touch-action: pan-y;
+}
+.nearby3d__orbit.is-dragging { cursor: grabbing; }
+.nearby3d__orbit:focus-visible { outline: 2px solid currentColor; outline-offset: 4px; }
+.nearby3d__orbit canvas { pointer-events: none; }
