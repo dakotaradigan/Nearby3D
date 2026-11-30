@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="description" content="Playful place-inspired 3D objects for apps, social experiences, and games."><title>Nearby3D</title><link rel="stylesheet" href="./styles.css"></head>
+<body><main><header><p class="eyebrow">A toolkit for apps, social experiences & games</p><h1>Nearby3D</h1><p>Little places. Big possibilities.</p></header>
+      <section class="home-clay" aria-label="A little piece of home">
+        <div id="home-clay-stage" class="home-clay-stage">
+          <img id="home-clay-art" class="home-clay-art" src="./clay/seattle.webp" width="1254" height="1254" alt="A clay Space Needle with evergreen trees and blue water." />
+          <button id="home-clay-orbit" class="home-clay-orbit" type="button" aria-label="Explore the 3D Space Needle. Drag or use arrow keys to rotate; Home resets the view." hidden>
+            <canvas id="home-clay-canvas" aria-hidden="true"></canvas>
+          </button>
+        </div>
+        <p class="home-clay-caption"><span id="home-clay-label">Space Needle · Seattle</span><span id="home-clay-hint">Loading 3D…</span></p>
+        <p id="home-clay-source" class="home-clay-source" hidden></p>
+        <div class="home-clay-links">
+          <details id="home-clay-place" class="home-clay-place" open>
+            <summary>Choose a place</summary>
+            <form id="home-clay-form" class="home-clay-form">
+              <label class="sr-only" for="home-clay-input">City, ZIP code or specific place</label>
+              <div class="home-clay-entry">
+                <input id="home-clay-input" type="text" placeholder="City, ZIP, park or storefront" maxlength="120" autocomplete="off" enterkeyhint="go" required />
+                <button id="home-clay-submit" type="submit">Go</button>
+              </div>
+            </form>
+            <p id="home-clay-status" class="home-clay-status" role="status" aria-live="polite" hidden></p>
+          </details>
+          <details id="home-clay-gift" class="home-clay-gift" hidden>
+            <summary>Keep it</summary>
+            <p id="home-clay-gift-intro">A little piece of Seattle, from Nearby3D.</p>
+            <div class="home-clay-gift-actions">
+              <button id="home-clay-download" type="button">Take the 3D model</button>
+              <button id="home-clay-copy-prompt" type="button">Copy style prompt</button>
+            </div>
+            <p class="home-clay-gift-format">3D model + prompt · ZIP</p>
+            <details id="home-clay-prompt-details">
+              <summary>View style prompt</summary>
+              <label class="sr-only" for="home-clay-prompt">Reusable clay style prompt</label>
+              <textarea id="home-clay-prompt" rows="5" readonly spellcheck="false"></textarea>
+            </details>
+            <p id="home-clay-gift-status" class="home-clay-gift-format" role="status" aria-live="polite"></p>
+          </details>
+        </div>
+      </section>
+
+
+<section class="preview-gallery" aria-label="Clay image examples">
+  <figure><img src="./clay/seattle.webp" alt="Clay Space Needle surrounded by evergreen trees and blue water" loading="lazy" width="1254" height="1254"><figcaption>Space Needle · GLB + image</figcaption></figure>
+  <figure><img src="./clay/golden-gate.webp" alt="Clay Golden Gate Bridge over blue water with a small sailboat" loading="lazy" width="1280" height="1280"><figcaption>Golden Gate Bridge · image preview</figcaption></figure>
+</section>
+<footer><p>Build a check-in, a collectible, or a neighborhood game. Seattle is the included 3D sample; Golden Gate Bridge is an image preview.</p><p>New sculptures need a configured generation service. Use the main demo for opt-in location controls. Exact storefront photos and reference-based generation are planned.</p><a href="./">Location demo</a> · <a href="https://github.com/dakotaradigan/Nearby3D">Get the toolkit</a> · <a href="./sources.html">Sources and model notes</a></footer></main>
+<script src="./clay-gift.js"></script><script src="./clay-viewer.js"></script><script src="./clay-showcase.js"></script></body></html>

@@ -1,5 +1,11 @@
 # Walking mode: the place right beside you
 
+## Current status
+
+Opt-in one-shot location and foreground walking updates are implemented in `createLocationTracker`, with a key-free frontend demo. Stop, permission errors, hidden pages, and disposal are covered by tests. The current callback supplies coordinates and accuracy only; it does not identify places, fetch photos, or generate models. See [location integration](location.md).
+
+The experience below remains the plan for the place/photo/model adapters.
+
 ## Experience
 
 The user enables **Follow my walk**. With the page open and permission granted, location updates find nearby storefronts, parks, public art, and buildings. The screen identifies one real nearby place and shows a verified photo of its exterior or distinctive feature. A cached 3D object appears immediately when available; a fresh model is queued with an honest progress state.
@@ -55,7 +61,7 @@ Keep only the current fix in browser memory. Send coordinates only as needed for
 ## Build order
 
 1. Provide a reusable viewer, sample assets, and optional provider adapters.
-2. Add opt-in foreground location and exact-place/photo matching, with no paid generation.
+2. Opt-in foreground location is implemented. Next add exact-place/photo matching, with no paid generation.
 3. Add visitor photo capture/upload and permitted image-to-3D input.
 4. Add place-based caching, stale-result protection, and walk updates.
 5. Test on an actual walk before exposing walking mode in an app or game.

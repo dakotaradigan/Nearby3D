@@ -1,16 +1,20 @@
 {
   "name": "nearby3d",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Playful place-inspired 3D objects for apps, social experiences, and games.",
   "type": "module",
   "license": "UNLICENSED",
-  "repository": { "type": "git", "url": "https://github.com/dakotaradigan/Nearby3D.git" },
+  "repository": {
+    "type": "git",
+    "url": "https://github.com/dakotaradigan/Nearby3D.git"
+  },
   "exports": {
     ".": "./frontend/lib/index.js",
     "./style.css": "./frontend/lib/style.css",
     "./assets/seattle.glb": "./frontend/clay/seattle.glb",
     "./assets/seattle.webp": "./frontend/clay/seattle.webp",
-    "./assets/golden-gate.webp": "./frontend/clay/golden-gate.webp"
+    "./assets/golden-gate.webp": "./frontend/clay/golden-gate.webp",
+    "./location": "./frontend/lib/location.js"
   },
   "files": [
     "frontend/lib/",
@@ -19,11 +23,23 @@
     "frontend/clay/seattle.webp",
     "frontend/clay/golden-gate.webp",
     "docs/assets.md",
-    "docs/integration.md"
+    "docs/integration.md",
+    "docs/location.md",
+    "docs/walking-mode.md"
   ],
-  "sideEffects": ["**/*.css"],
+  "sideEffects": [
+    "**/*.css"
+  ],
   "scripts": {
-    "test": "node --test tests/package.test.mjs && node frontend/tests/clay-showcase.test.cjs"
+    "test": "node --test tests/*.test.mjs && node frontend/tests/clay-showcase.test.cjs",
+    "dev": "node scripts/serve-demo.mjs"
   },
-  "keywords": ["3d", "places", "clay", "games", "social", "threejs"]
+  "keywords": [
+    "3d",
+    "places",
+    "clay",
+    "games",
+    "social",
+    "threejs"
+  ]
 }

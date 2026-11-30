@@ -26,7 +26,7 @@ const sculpture = await createNearby3D({
 
 Give the container a width, such as `240px`; the viewer fits a square within it. Create a separate instance for each card or game panel. In a React/Vue/Svelte app, mount it after the DOM element exists and dispose it when the component unmounts. The package can be imported during server rendering, but the viewer must be created in the browser.
 
-For a plain HTML page, copy `frontend/lib`, `frontend/vendor/three`, and `frontend/clay` under the same parent on your web server. Load `lib/style.css` and import `createNearby3D` from `./lib/index.js` in a module script. The package makes no location requests or paid generation calls by itself.
+For a plain HTML page, copy `frontend/lib`, `frontend/vendor/three`, and `frontend/clay` under the same parent on your web server. Load `lib/style.css` and import `createNearby3D` from `./lib/index.js` in a module script. The viewer makes no location requests or paid generation calls. The separate location controller requests permission only when your code calls it; see [location integration](location.md).
 
 ## Bring your own model
 
@@ -55,7 +55,7 @@ Use textured GLB files compatible with the included Three.js loader. The clay re
 
 The Python service exposes `GET /api/clay/capabilities`, `POST /api/clay/jobs`, and job/model polling routes. It resolves typed places through Google, optionally ranks returned candidates with Jev, and requests models from Meshy. Keep that service and its credentials on your server; the browser package has no provider keys.
 
-The current generation flow is text-to-3D and needs live verification. It produces an interpretation, not a faithful storefront reconstruction. Opt-in walking updates and permitted reference-image generation are future work; see [walking mode](walking-mode.md).
+The current generation flow is text-to-3D and needs live verification. It produces an interpretation, not a faithful storefront reconstruction. Opt-in foreground location updates are available through `createLocationTracker`; place matching and permitted reference-image generation remain separate work. See [location integration](location.md) and [walking mode](walking-mode.md).
 
 ## Example starting points
 
