@@ -82,14 +82,10 @@ export function mountLocationDemo({ document: doc = globalThis.document, window:
   const tracker = createTracker({
     minDistance: 100,
     minInterval: 60000,
+    maxAccuracy: 100,
     onLocation(position) {
       accuracy.hidden = false;
-      accuracy.textContent = `Device accuracy: about ${Math.round(position.accuracy)} m. Choose the place you recognize from the results.`;
-      if (position.accuracy > 100) {
-        experience?.reset();
-        status.textContent = "This location is too approximate for a nearby shop. Search a public place, or wait for a more accurate reading.";
-        return;
-      }
+      accuracy.textContent = `Last usable location: about ${Math.round(position.accuracy)} m accuracy. Choose the place you recognize from the results.`;
       active = true;
       controls();
       experience?.search(position);

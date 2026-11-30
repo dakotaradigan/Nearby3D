@@ -92,6 +92,9 @@ test("location flows into lookup; coarse GPS is held; hiding stops tracking and 
   assert.equal(c.requests.length, 0);
   assert.match(c.nodes.get("location-status").textContent, /too approximate/);
   c.nodes.get("follow-walk").click();
+  c.watchers[0]({ coords: { latitude: 47.6, longitude: -122.3, accuracy: 500 }, timestamp: 2 });
+  await tick();
+  assert.equal(c.requests.length, 0, "a coarse first watch fix is held before throttling");
   c.watchers[0]({ coords: { latitude: 47.6, longitude: -122.3, accuracy: 12 }, timestamp: 2 });
   await tick();
   assert.match(c.requests[0].url, /latitude=47.6&longitude=-122.3/);
