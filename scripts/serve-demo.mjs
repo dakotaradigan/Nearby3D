@@ -1,8 +1,10 @@
-/** Zero-dependency static demo server. It never loads provider configuration. */
+/** Local app: public map lookup + static assets. No keys or request logging. */
 import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { resolve, extname, sep } from "node:path";
 import { fileURLToPath } from "node:url";
+import { createPlaceService } from "../server/places.mjs";
+import { createPlacesHandler } from "../server/handler.mjs";
 
 const root = fileURLToPath(new URL("../frontend/", import.meta.url));
 const args = process.argv.slice(2);
@@ -10,12 +12,17 @@ const option = name => args[args.indexOf(name) + 1];
 const port = Number(args.includes("--port") ? option("--port") : process.env.PORT || 8090);
 const host = args.includes("--host") ? option("--host") : process.env.HOST || "127.0.0.1";
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".webp": "image/webp", ".glb": "model/gltf-binary", ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8" };
+const handlePlaces = createPlacesHandler({ service: createPlaceService({
+  geocoderUrl: process.env.NEARBY3D_GEOCODER_URL || undefined,
+  overpassUrl: process.env.NEARBY3D_OVERPASS_URL || undefined,
+}) });
 
 const server = createServer(async (request, response) => {
   response.setHeader("Permissions-Policy", "geolocation=(self), camera=(), microphone=()");
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
   response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+  if (await handlePlaces(request, response)) return;
   if (!["GET", "HEAD"].includes(request.method)) { response.writeHead(405); response.end(); return; }
   try {
     const pathname = decodeURIComponent(new URL(request.url, "http://localhost").pathname);

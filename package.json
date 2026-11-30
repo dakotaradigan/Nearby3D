@@ -1,6 +1,6 @@
 {
   "name": "nearby3d",
-  "version": "0.2.0",
+  "version": "0.3.0",
   "description": "Playful place-inspired 3D objects for apps, social experiences, and games.",
   "type": "module",
   "license": "UNLICENSED",
@@ -14,11 +14,16 @@
     "./assets/seattle.glb": "./frontend/clay/seattle.glb",
     "./assets/seattle.webp": "./frontend/clay/seattle.webp",
     "./assets/golden-gate.webp": "./frontend/clay/golden-gate.webp",
-    "./location": "./frontend/lib/location.js"
+    "./location": "./frontend/lib/location.js",
+    "./experience": "./frontend/lib/experience.js",
+    "./sculpture": "./frontend/lib/sculpture.js",
+    "./server": "./server/places.mjs",
+    "./server/handler": "./server/handler.mjs"
   },
   "files": [
     "frontend/lib/",
     "frontend/vendor/three/",
+    "server/",
     "frontend/clay/seattle.glb",
     "frontend/clay/seattle.webp",
     "frontend/clay/golden-gate.webp",
@@ -32,7 +37,8 @@
   ],
   "scripts": {
     "test": "node --test tests/*.test.mjs && node frontend/tests/clay-showcase.test.cjs",
-    "dev": "node scripts/serve-demo.mjs"
+    "dev": "node scripts/serve-demo.mjs",
+    "check:live": "node scripts/check-live.mjs"
   },
   "keywords": [
     "3d",

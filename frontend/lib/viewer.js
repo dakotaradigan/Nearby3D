@@ -28,7 +28,9 @@ export async function createClayViewer({ button, canvas, poster, bytes, onViewCh
       const bounds = new THREE.Box3().setFromObject(object);
       const center = bounds.getCenter(new THREE.Vector3());
       const size = bounds.getSize(new THREE.Vector3());
-      const longest = Math.max(size.x, size.y, size.z);
+      // Fit the full rotational envelope, not just the longest axis. A square
+      // footprint is wider on its diagonal and must stay visible while turning.
+      const longest = size.length();
       if (!Number.isFinite(longest) || longest <= 0) throw new Error("Empty 3D model");
       object.position.sub(center);
       object.traverse(node => {
@@ -51,7 +53,9 @@ export async function createClayViewer({ button, canvas, poster, bytes, onViewCh
         }
       });
     }
-    const longest = prepare(object);
+    let longest;
+    try { longest = prepare(object); }
+    catch (error) { release(object); renderer.dispose(); throw error; }
     const sculpture = new THREE.Group();
     sculpture.scale.setScalar(2 / longest);
     sculpture.add(object);
@@ -134,10 +138,11 @@ export async function createClayViewer({ button, canvas, poster, bytes, onViewCh
     return {
       setView,
       reset: () => setView(0, 0.12),
-      async replace(bytes) {
+      async replace(bytes, { signal } = {}) {
+        signal?.throwIfAborted();
         const next = (await new GLTFLoader(manager).parseAsync(bytes, "")).scene;
         let longest;
-        try { longest = prepare(next); }
+        try { signal?.throwIfAborted(); longest = prepare(next); }
         catch (error) { release(next); throw error; }
         if (disposed) { release(next); throw new Error("Viewer closed"); }
         sculpture.remove(object);
