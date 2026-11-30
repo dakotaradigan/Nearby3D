@@ -11,7 +11,7 @@ To try it with place lookup and mesh generation, run `npm run dev` with Node 18+
 - **Stop & clear** stops the watcher, cancels pending work, clears the current result, and restores the Seattle sample.
 - Typed city, US ZIP, and public-place search works without location permission. Five-digit inputs are treated as US ZIP codes.
 
-The app holds off on place lookup when reported accuracy is worse than 100 meters and offers typed search instead. Results include nearby choices, so a visitor can select the place they recognize. This threshold is a usability guard, not a claim that GPS can identify a shop or the direction someone is facing.
+The app holds off on place lookup when reported accuracy is worse than 100 meters. Walking mode waits for a more accurate reading; a one-shot request offers retry or typed search. A coarse first reading does not delay the first usable fix. Results include nearby choices, so a visitor can select the place they recognize. This threshold is a usability guard, not a claim that GPS can identify a shop or the direction someone is facing.
 
 ## Embed location services
 
@@ -29,13 +29,9 @@ const nearby = await createNearbyExperience({
 const location = createLocationTracker({
   minDistance: 100,
   minInterval: 60000,
+  maxAccuracy: 100,
   onLocation(position) {
     // latitude, longitude, accuracy (meters), timestamp
-    if (position.accuracy > 100) {
-      nearby.reset();
-      statusLabel.textContent = "Try a more accurate location or search a place.";
-      return;
-    }
     nearby.search(position);
   },
   onState({ status, message }) {
@@ -59,7 +55,7 @@ Supply the referenced buttons/status element and mount the place service as desc
 
 Creating a tracker never prompts for permission. `locate()` and `start()` return whether a request could start; positions and errors arrive through callbacks. `mode` is `idle`, `once`, or `watch`. An optional `onError({ code, message })` reports denial, timeouts, or unavailable location.
 
-The reusable tracker's defaults are `minDistance: 20` meters, `minInterval: 15000` milliseconds, `timeout: 15000`, and `maximumAge: 10000`. The demo deliberately uses the less frequent **100-meter/60-second** walking settings. The first valid fix is emitted immediately; later fixes must satisfy both movement and elapsed-time thresholds.
+The reusable tracker's defaults are `minDistance: 20` meters, `minInterval: 15000` milliseconds, `timeout: 15000`, `maximumAge: 10000`, and `maxAccuracy: Infinity` (no accuracy filter). Set `maxAccuracy` in meters to hold coarse readings before they affect movement/time filtering. Coarse watch fixes emit a `waiting` state; coarse one-shot fixes emit a retryable `low-accuracy` error. The demo uses `maxAccuracy: 100` and **100-meter/60-second** walking settings. The first accepted fix is emitted immediately; later accepted fixes must satisfy both movement and elapsed-time thresholds.
 
 Location requires HTTPS or localhost and browser permission. Plain HTTP on a phone's LAN address usually is not sufficient. If you configure Permissions Policy, allow `geolocation=(self)`. Neither location mode requests camera access.
 

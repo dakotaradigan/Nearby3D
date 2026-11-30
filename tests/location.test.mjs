@@ -74,6 +74,90 @@ test("walking updates require both elapsed time and meaningful movement", () => 
   s.tracker.dispose();
 });
 
+test("a coarse first watch reading does not block an immediate precise reading at the same coordinates", () => {
+  const s = setup({ maxAccuracy: 100, minDistance: 100, minInterval: 60000 });
+  s.tracker.start();
+  s.watches[0].success(s.fix(47.6205, -122.3493, 800));
+  assert.equal(s.fixes.length, 0);
+  assert.equal(s.tracker.mode, "watch");
+  assert.equal(s.states.at(-1).status, "waiting");
+  assert.match(s.states.at(-1).message, /too approximate/);
+  assert.deepEqual(s.cleared, []);
+  s.watches[0].success(s.fix(47.6205, -122.3493, 12));
+  assert.equal(s.fixes.length, 1);
+  assert.equal(s.fixes[0].accuracy, 12);
+  assert.equal(s.states.at(-1).status, "following");
+  assert.equal(s.watches.length, 1);
+  s.tracker.dispose();
+});
+
+test("a coarse later watch reading does not consume or reset the valid movement/time throttle", () => {
+  const s = setup({ maxAccuracy: 100, minDistance: 100, minInterval: 60000 });
+  s.tracker.start();
+  s.watches[0].success(s.fix());
+  s.tick(60000);
+  s.watches[0].success(s.fix(47.6225, -122.3493, 500));
+  assert.equal(s.fixes.length, 1);
+  s.tick(60001);
+  s.watches[0].success(s.fix(47.6225, -122.3493, 10));
+  assert.equal(s.fixes.length, 2, "the valid fix compares against the previous accepted reading");
+  s.tick(60002);
+  s.watches[0].success(s.fix(47.6245, -122.3493, 10));
+  assert.equal(s.fixes.length, 2, "accepted readings still enforce the normal interval");
+  s.tracker.dispose();
+});
+
+test("accuracy recovery clears the waiting status without bypassing movement/time filtering", () => {
+  const s = setup({ maxAccuracy: 100, minDistance: 100, minInterval: 60000 });
+  s.tracker.start();
+  s.watches[0].success(s.fix());
+  s.tick(1000);
+  s.watches[0].success(s.fix(47.6205, -122.3493, 500));
+  assert.equal(s.states.at(-1).status, "waiting");
+  s.tick(2000);
+  s.watches[0].success(s.fix());
+  assert.equal(s.states.at(-1).status, "following");
+  assert.match(s.states.at(-1).message, /accuracy recovered/);
+  assert.equal(s.fixes.length, 1, "status recovery must not trigger a place lookup");
+  const stateCount = s.states.length;
+  s.tick(3000);
+  s.watches[0].success(s.fix());
+  assert.equal(s.states.length, stateCount, "recovery is announced only once");
+  s.tick(60000);
+  s.watches[0].success(s.fix(47.6225));
+  assert.equal(s.fixes.length, 2, "normal updates remain anchored to the last emitted fix");
+  s.tracker.dispose();
+});
+
+test("an approximate one-shot reading fails cleanly and permits an explicit retry", () => {
+  const s = setup({ maxAccuracy: 100 });
+  s.tracker.locate();
+  s.once[0].success(s.fix(47.6205, -122.3493, 2000));
+  assert.equal(s.tracker.mode, "idle");
+  assert.equal(s.fixes.length, 0);
+  assert.equal(s.states.at(-1).status, "error");
+  assert.equal(s.errors[0].code, "low-accuracy");
+  assert.match(s.errors[0].message, /too approximate.*Try again.*search/);
+  s.once[0].success(s.fix());
+  assert.equal(s.fixes.length, 0, "late results from the rejected request are ignored");
+  s.tracker.locate();
+  s.once[1].success(s.fix(47.6205, -122.3493, 100));
+  assert.equal(s.fixes.length, 1, "the configured accuracy boundary is accepted");
+  s.tracker.dispose();
+});
+
+test("accuracy filtering is opt-in and rejects invalid configuration", () => {
+  const s = setup();
+  s.tracker.locate();
+  s.once[0].success(s.fix(47.6205, -122.3493, 10000));
+  assert.equal(s.fixes.length, 1, "the Infinity default preserves existing behavior");
+  s.tracker.dispose();
+  for (const maxAccuracy of [-1, -Infinity, NaN, "100", null]) {
+    assert.throws(() => setup({ maxAccuracy }), /maxAccuracy/);
+  }
+  for (const maxAccuracy of [0, 100, Infinity]) setup({ maxAccuracy }).tracker.dispose();
+});
+
 test("hidden page stops tracking and does not resume automatically", () => {
   const s = setup();
   s.tracker.start();

@@ -7,9 +7,13 @@ export function createLocationTracker({
   minInterval = 15000,
   timeout = 15000,
   maximumAge = 10000,
+  maxAccuracy = Infinity,
 } = {}, environment = globalThis) {
   for (const [name, value] of Object.entries({ minDistance, minInterval, timeout, maximumAge })) {
     if (!Number.isFinite(value) || value < 0) throw new TypeError(`${name} must be a nonnegative number.`);
+  }
+  if (maxAccuracy !== Infinity && (!Number.isFinite(maxAccuracy) || maxAccuracy < 0)) {
+    throw new TypeError("maxAccuracy must be a nonnegative number or Infinity.");
   }
   const geo = environment.navigator?.geolocation;
   const doc = environment.document;
@@ -21,6 +25,7 @@ export function createLocationTracker({
   let disposed = false;
   let lastFix = null;
   let lastEmission = 0;
+  let waitingForAccuracy = false;
 
   function announce(status, message) { onState({ status, mode, message }); }
   function cancel() {
@@ -30,6 +35,7 @@ export function createLocationTracker({
     mode = "idle";
     lastFix = null;
     lastEmission = 0;
+    waitingForAccuracy = false;
   }
   function fail(code, message) {
     cancel();
@@ -53,10 +59,27 @@ export function createLocationTracker({
       fail("invalid-position", "The browser returned an unusable location. Please try again.");
       return;
     }
+    // A coarse reading must not consume the movement/time allowance. Browsers
+    // can supply an approximate cached fix before a precise GPS reading arrives.
+    if (accuracy > maxAccuracy) {
+      const message = `Location is too approximate (about ${Math.round(accuracy)} m).`;
+      if (mode === "watch") {
+        waitingForAccuracy = true;
+        announce("waiting", `${message} Waiting for a reading within ${maxAccuracy} m; you can also search for a place.`);
+      } else {
+        fail("low-accuracy", `${message} Try again with precise location enabled, or search for a place.`);
+      }
+      return;
+    }
     const fix = { latitude, longitude, accuracy, timestamp: raw.timestamp };
     if (!Number.isFinite(fix.timestamp)) fix.timestamp = Date.now();
     const time = now();
-    if (mode === "watch" && lastFix && (time - lastEmission < minInterval || distance(lastFix, fix) < minDistance)) return;
+    const recoveredAccuracy = waitingForAccuracy;
+    waitingForAccuracy = false;
+    if (mode === "watch" && lastFix && (time - lastEmission < minInterval || distance(lastFix, fix) < minDistance)) {
+      if (recoveredAccuracy) announce("following", "Location accuracy recovered. Following while this page is open; updates arrive after you move.");
+      return;
+    }
     if (mode === "watch") {
       lastFix = fix;
       lastEmission = time;
