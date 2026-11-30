@@ -1,43 +1,58 @@
 # Nearby3D
 
-**A location-to-3D building block for your next app.**
+**Composable location and clay-style 3D tools for JavaScript.**
 
-Nearby3D is a reusable package for turning mapped buildings, parks, and water into clay-style 3D models. Combine its mesh builder, viewer, and opt-in location controller in your own code—for social check-ins, travel collectibles, neighborhood games, or something new.
+Turn mapped buildings, parks, and water into small 3D models. Build meshes from GeoJSON, display rotatable GLBs, and connect opt-in location updates to your application.
 
-The mesh builder runs locally on map geometry you provide. You run the backend and choose your data sources, hosting, and provider accounts. The repository includes a working local example; it does not include Dakota's API keys, credits, accounts, or a hosted Nearby3D service.
+Use the pieces together or on their own: make nearby places collectible in a game, add a spinnable landmark to a social check-in, or build a gallery of travel keepsakes.
 
-| Space Needle · Seattle | Golden Gate Bridge · San Francisco |
-| :---: | :---: |
-| <img src="frontend/clay/seattle.webp" alt="A handmade clay Space Needle with trees and blue water" width="380"> | <img src="frontend/clay/golden-gate.webp" alt="A handmade clay Golden Gate Bridge with trees, water, and a sailboat" width="380"> |
-| Included textured 3D sample | Clay image concept |
-
-These artworks show the original clay direction. Fresh map sculptures use real mapped outlines with illustrative materials; they do not reproduce the detailed appearance of these generated samples or reconstruct a photographed storefront.
-
-## Run the local example
-
-Node 18+ and an internet connection:
-
-```sh
-git clone https://github.com/dakotaradigan/Nearby3D.git
-cd Nearby3D
-npm run dev
-```
-
-Open `http://127.0.0.1:8090`. This example uses public Photon and Dresel/OpenStreetMap endpoints that accept requests without keys, so it needs no provider key, dependency install, or `.env` file. Those services have their own usage limits and availability; they are not hosted by Nearby3D.
-
-1. Enter a place, such as `98038`, `98074`, or `Eiffel Tower, Paris`, and choose **Make it**. Five-digit inputs are treated as US ZIP codes.
-2. Explore the first sculpture or select another nearby place. Drag or use arrow keys to rotate it.
-3. Choose **Keep this place · Download GLB** to take the mesh into your app or game.
-
-**Use my location** performs one lookup. **Follow my walk** updates after at least 100 meters and 60 seconds while the page is visible. **Stop & clear** ends tracking and clears the current result. No location permission is requested on load; typed search works without it.
-
-## Put it in your app
-
-Install from GitHub; Nearby3D is not published on the npm registry:
+## Install
 
 ```sh
 npm install github:dakotaradigan/Nearby3D
 ```
+
+Install from GitHub; the package is not yet published on the npm registry. Browser examples use a bundler with asset URL support, such as Vite.
+
+## Add a 3D viewer
+
+Add a container to your page:
+
+```html
+<div id="place" style="width: 280px"></div>
+```
+
+```js
+import { createNearby3D } from "nearby3d";
+import "nearby3d/style.css";
+
+const viewer = await createNearby3D({
+  container: document.querySelector("#place"),
+});
+
+// Defaults to the included Space Needle model.
+// Pass model: "/models/your-place.glb" to load your own.
+// viewer.dispose() when your component unmounts.
+```
+
+Drag or use arrow keys to rotate. Use `await viewer.replace(glbBytes)` to update the model without remounting the viewer.
+
+## Choose your building blocks
+
+| Import | API | Use it to |
+| --- | --- | --- |
+| `nearby3d/sculpture` | `createPlaceSculpture(place)` | Turn a GeoJSON Polygon into a Three.js Group with clay-style materials. |
+| `nearby3d/sculpture` | `exportSculptureGlb(group)` | Export a generated sculpture as GLB bytes for sharing or a game engine. |
+| `nearby3d` | `createNearby3D(options)` | Mount a rotatable GLB viewer in an existing page or component. |
+| `nearby3d/location` | `createLocationTracker(options)` | Request location once or receive foreground updates after the user opts in. |
+| `nearby3d/experience` | `createNearbyExperience(options)` | Connect place lookup, mesh generation, selection, and rendering. |
+| `nearby3d/server` | `createPlaceService(options)` | Resolve place searches and nearby map geometry on a Node server. |
+
+The builder accepts a place with a `name`, `kind` (`building`, `park`, or `water`), and GeoJSON `geometry`. The viewer accepts a model URL, ArrayBuffer, or typed array. Use your application's data flow and UI around these APIs; see [integration examples](docs/integration.md) and [location controls](docs/location.md).
+
+## Connect place search
+
+Mount the [example place handler](docs/integration.md#mount-the-node-service) on your server, or implement `/api/places` using the documented response format. Then connect the browser experience:
 
 ```js
 import { createNearbyExperience } from "nearby3d/experience";
@@ -50,33 +65,47 @@ const nearby = await createNearbyExperience({
 
 await nearby.search("Kyoto, Japan");
 // Or: await nearby.search({ latitude, longitude });
-// nearby.current.bytes is the downloadable GLB ArrayBuffer.
+
+// nearby.results.places contains nearby choices.
+// await nearby.select(placeId) to build another result.
+// nearby.current?.bytes contains the downloadable GLB.
 // nearby.dispose() when your component unmounts.
 ```
 
-Add a `<div id="place"></div>` with a width, such as `280px`. Use a browser bundler with asset URL support, such as Vite. `/api/places` is a route you host: the included Node example supplies it locally. [Integration instructions](docs/integration.md) show how to mount it in your own server, configure your providers, or use only the mesh builder and viewer with your own data.
+## Run the example app
 
-## What a sculpture represents
+Requires Node 18+ and internet access for map lookups.
 
-Building and park shapes come from OpenStreetMap polygons. Building heights use mapped height or floor-count data when available and an estimate otherwise. Colors, clay surfaces, and park trees are illustrative. A shop inside a larger building uses that containing building's outline, identified in the result; it does not invent that shop's facade or claim the whole building belongs to it.
+```sh
+git clone https://github.com/dakotaradigan/Nearby3D.git
+cd Nearby3D
+npm run dev
+```
 
-Coverage depends on what is mapped. Missing outlines and unavailable providers produce an explanation rather than a fabricated local model. City and ZIP searches explore near the returned center, not every landmark across the entire area. GPS accuracy does not establish which shop someone is facing.
+Open `http://127.0.0.1:8090`. Search a city, US ZIP code, or public landmark; select a nearby place; then rotate and download its model. **Use my location** requests one reading. **Follow my walk** updates while the page is visible, and **Stop & clear** ends tracking.
 
-## Maps, location, and hosting
+The example connects to public Photon and Overpass endpoints. Configure alternatives or add Google/Meshy integrations with the [provider setup guide](docs/providers.md).
 
-The local example sends typed searches to [Photon](https://github.com/komoot/photon#demo-server) and obtains geometry from [Dresel's regional Overpass services](https://ovp.dresel.systems/en/faq.html), selected using Geofabrik extract boundaries. Their shared public capacity requires internet access and has no availability guarantee. The example server limits lookups, caches public map areas briefly in memory, and sends rounded surrounding map areas to Overpass instead of raw device coordinates.
+## Configure providers
 
-Device coordinates go to your app's server for lookup. Nearby3D does not log them, save a route, or use background tracking. Public providers have their own privacy policies. See [location behavior](docs/location.md), [walking mode](docs/walking-mode.md), and [sources](docs/assets.md).
+| Workflow | Setup |
+| --- | --- |
+| Build from GeoJSON or view a GLB | Supply your geometry or model. Processing and rendering run locally. |
+| Search mapped places | Use the example Photon/Overpass connectors, configure compatible endpoints, or implement your own place adapter. |
+| Try Google lookup and AI-generated models | Configure `GOOGLE_MAPS_API_KEY`, `MESHY_API_KEY`, and a generation budget in the optional Python studio. Add `TYPESAFE_API_KEY` for Jev candidate selection. |
 
-For your product, run your own backend and use data or providers with capacity appropriate to your users. The example server accepts `NEARBY3D_GEOCODER_URL` (Photon-compatible search endpoint) and `NEARBY3D_OVERPASS_URL` (Overpass interpreter endpoint); [setup details](docs/integration.md#bring-your-own-data-and-services) explain self-hosted and custom integrations. These settings do not adapt arbitrary APIs such as Google Maps. Keep attribution visible and retain source metadata when sharing models.
+See [provider setup](docs/providers.md) for requirements, environment variables, and runnable commands. Keep service credentials in your backend's environment.
 
-## Optional AI generation
+## Included assets
 
-The separate Python studio contains Google Geocoding / Places, optional Jev selection, and Meshy text-to-3D adapters. To use them, bring your own provider accounts, server-side keys, credits, and hosting. The local map example does not call those providers. Fresh AI generation can take minutes. Text prompts alone do not reliably reconstruct a specific storefront, and that live paid flow has not been verified end to end.
+| Space Needle · Seattle | Golden Gate Bridge · San Francisco |
+| :---: | :---: |
+| <img src="frontend/clay/seattle.webp" alt="Clay Space Needle with trees and blue water" width="380"> | <img src="frontend/clay/golden-gate.webp" alt="Clay Golden Gate Bridge with trees, water, and a sailboat" width="380"> |
+| Textured GLB and preview image | Concept image |
 
-To run that studio, install `requirements.txt`, copy `.env.example` to `.env`, configure the required providers and a small `CLAY_DAILY_LIMIT`, then run `uvicorn app.main:app --host 127.0.0.1 --port 8090 --no-access-log`. Open `/studio.html`. Run `npm run dev` for the complete map sculpture app and its `/api/places` service.
+These assets are separate from the procedural map builder. Map sculptures follow mapped outlines; heights may be estimated, and materials and trees are illustrative. See [asset provenance](docs/assets.md) for generation details and attribution.
 
-## Checks
+## Development
 
 ```sh
 npm test
@@ -84,8 +113,8 @@ python -m unittest discover -s tests -t .
 npm pack --dry-run
 ```
 
-`npm run check:live` additionally exercises public place lookups and GLB generation with four public-location queries, one at a time. It needs internet access and may fail when a public provider is unavailable.
+`npm run check:live` checks four public-location queries through lookup, mesh generation, and GLB parsing. It requires network access to the configured map providers. The Python tests require `requirements.txt`.
 
-## Assets and licensing
+## License
 
-Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under ODbL. Model downloads carry source and interpretation metadata. Three.js and DM Sans retain their included licenses. See [asset provenance](docs/assets.md). A license for the project's original code is being selected; the package remains `UNLICENSED`.
+Original code: `UNLICENSED`. Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under ODbL. Three.js and DM Sans retain their included licenses; see [asset notices](docs/assets.md).

@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A reusable building block for turning place data into clay-style 3D models. Explore the example, then connect your own data and services.">
+  <meta name="description" content="Composable location and clay-style 3D tools. Explore the example, export a model, and build with the package.">
   <title>Nearby3D · A little piece of anywhere</title>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./lib/style.css">
@@ -13,7 +13,7 @@
   <header>
     <p class="eyebrow">Little places. Big possibilities.</p>
     <h1>Nearby3D</h1>
-    <p>A little piece of somewhere. Made yours.</p>
+    <p>Clay-style 3D tools for your next app.</p>
   </header>
 
   <div class="demo-playground">
@@ -31,7 +31,7 @@
     </section>
 
     <section class="location-controls" aria-labelledby="location-heading">
-      <h2 id="location-heading">Where are ya calling from?</h2>
+      <h2 id="location-heading">Choose a place to build.</h2>
       <form id="place-form">
         <label for="place-query" class="sr-only">City, ZIP code, or public landmark</label>
         <div class="place-search">
@@ -76,7 +76,7 @@ await nearby.search("Kyoto, Japan");
 // Or: await nearby.search({ latitude, longitude });
 // nearby.current.bytes contains the downloadable GLB.
 // nearby.dispose() when your component unmounts.</code></pre>
-    <p class="demo-note">This local example uses public map endpoints that accept requests without keys. It builds meshes in your browser and includes no access to Dakota's accounts or hosted services. For your app, connect your own data and backend; services that require credentials need your own server-side keys. Five-digit inputs here are US ZIP codes.</p>
+    <p class="demo-note">This example combines place lookup, local mesh generation, and the 3D viewer. Use the pieces together or connect your own GeoJSON and GLB files. See <a href="https://github.com/dakotaradigan/Nearby3D/blob/main/docs/integration.md">integration examples</a> and <a href="https://github.com/dakotaradigan/Nearby3D/blob/main/docs/providers.md">provider setup</a>. Five-digit inputs here are US ZIP codes.</p>
   </section>
   <footer>
     <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. Source and interpretation details are included in downloaded models.</p>
