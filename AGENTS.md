@@ -9,7 +9,7 @@ This is a standalone experimental project, extracted from Dakota Radigan's portf
 - Google Maps/Earth imagery is not an authorized reconstruction input merely because attribution is present. See `docs/walking-mode.md`.
 - Location and camera access are separate, opt-in capabilities. No background route collection by default.
 - Preserve paid-request deduplication, durable budgets, and no automatic retries after uncertain paid POSTs.
-- Use a branch/PR for changes after the initial extraction. Do not deploy or make this private repository public without user authorization.
+- Use a branch/PR for changes after the initial extraction. Do not deploy or change repository visibility without user authorization.
 - Commits are authored by Dakota Radigan. No AI co-author trailers.
 
 Checks: `python -m unittest discover -s tests -t .` and `node frontend/tests/clay-showcase.test.cjs`.

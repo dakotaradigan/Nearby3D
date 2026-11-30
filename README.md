@@ -47,6 +47,6 @@ Provider calls are mocked in these tests; passing them is not evidence of live g
 
 ## Sources and assets
 
-See [asset provenance](docs/assets.md) and the preserved [private research summaries](experiments/README.md). Google photo availability does not grant reconstruction rights. Google Earth output is not used as a 3D source. The wooden-block variant is retained as an optional experiment; the default model has no wooden block.
+See [asset provenance](docs/assets.md) and the preserved [research summaries](experiments/README.md). Google photo availability does not grant reconstruction rights. Google Earth output is not used as a 3D source. The wooden-block variant is retained as an optional experiment; the default model has no wooden block.
 
 Three.js and DM Sans retain their upstream licenses. No blanket open-source license has been assigned to the extracted application or generated models yet.
