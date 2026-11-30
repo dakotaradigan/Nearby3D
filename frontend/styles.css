@@ -16,6 +16,10 @@ a { color:var(--link); }
 footer { margin-top:40px; color:var(--muted); font-size:14px; }
 footer p { margin:8px 0; }
 article p { margin:20px 0; }
+.preview-gallery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin-top:40px; }
+.preview-gallery figure { margin:0; min-width:0; }
+.preview-gallery img { display:block; width:100%; height:auto; aspect-ratio:1; object-fit:contain; }
+.preview-gallery figcaption { margin-top:8px; color:var(--muted); font-size:14px; }
 .home-clay { width: 200px; max-width: 100%; min-width: 0; }
 .home-clay-stage { position: relative; width: 200px; height: 180px; max-width: 100%; }
 .home-clay-stage::before { content: ""; position: absolute; width: 66%; height: 15px; bottom: 2px; left: 17%; background: radial-gradient(ellipse,rgba(39,55,37,.14),transparent 70%); filter: blur(4px); pointer-events: none; }

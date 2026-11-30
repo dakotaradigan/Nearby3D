@@ -54,10 +54,10 @@ Keep only the current fix in browser memory. Send coordinates only as needed for
 
 ## Build order
 
-1. Extract the standalone demo and provider adapters (this repository).
+1. Provide a reusable viewer, sample assets, and optional provider adapters.
 2. Add opt-in foreground location and exact-place/photo matching, with no paid generation.
 3. Add visitor photo capture/upload and permitted image-to-3D input.
 4. Add place-based caching, stale-result protection, and walk updates.
-5. Test on an actual walk before linking the demo from the portfolio's Projects section.
+5. Test on an actual walk before exposing walking mode in an app or game.
 
 References: [Google Places Nearby Search](https://developers.google.com/maps/documentation/places/web-service/nearby-search), [Place Photos](https://developers.google.com/maps/documentation/places/web-service/place-photos), [Google geo guidelines](https://about.google/brand-resource-center/products-and-services/geo-guidelines/), [Geolocation watchPosition](https://developer.mozilla.org/en-US/docs/Web/API/Geolocation/watchPosition).

@@ -1,4 +1,4 @@
-# Research preserved from the portfolio experiment
+# Landmark selection research
 
 These are observations from private tests on November 29, 2026, not production accuracy claims or live test fixtures. ZIPs identify the requested test areas; they are not live visitor GPS coordinates.
 
