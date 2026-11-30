@@ -3,7 +3,7 @@ from contextlib import asynccontextmanager
 import os
 
 from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse
+from fastapi.responses import JSONResponse, RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.clay_service import ClayService
@@ -53,6 +53,11 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     @app.get("/health")
     async def health():
         return {"status": "ok", "project": "Nearby3D"}
+
+    @app.get("/")
+    async def studio():
+        # The key-free place pipeline belongs to the Node demo server.
+        return RedirectResponse("/studio.html", status_code=307)
 
     app.include_router(router)
     app.mount("/", StaticFiles(directory=ROOT / "frontend", html=True), name="frontend")

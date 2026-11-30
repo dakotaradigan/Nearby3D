@@ -3,7 +3,7 @@
 Nearby3D is a playful toolkit for adding place-inspired 3D objects to apps, social experiences, and games. Keep its reusable browser package independent from the optional generation backend.
 
 - Keep provider keys server-side. Never copy `.env`, Railway credentials, visitor coordinates, raw route histories, or private runtime data into Git.
-- The default demo is the saved Seattle model. Be explicit when generation, walking mode, imagery matching, or photo capture is not available.
+- The demo starts with the saved Seattle sample, then resolves submitted places or opt-in location to mapped polygons and clay-style GLBs. Preserve the full working flow; never substitute a saved sample for a failed lookup. Distinguish map-derived geometry from photo reconstruction.
 - Keep the distinction between a real rotatable mesh and a flat render.
 - Match a specific business by place ID, address, coordinates, and verified reference imagery, never by chain name alone.
 - Google Maps/Earth imagery is not an authorized reconstruction input merely because attribution is present. See `docs/walking-mode.md`.

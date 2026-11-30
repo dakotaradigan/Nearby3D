@@ -63,7 +63,7 @@ export function createLocationTracker({
       announce("following", "Following while this page is open. Updates arrive after you move.");
     } else {
       mode = "idle";
-      announce("located", "Location received once. It stays on this page.");
+      announce("located", "Location received once.");
     }
     if (!disposed && token === revision) onLocation({ ...fix });
   }

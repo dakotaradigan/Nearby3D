@@ -3,81 +3,84 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="A simple location and 3D starter for apps, social experiences, and games. No API keys required.">
-  <title>Nearby3D · Try the toolkit</title>
+  <meta name="description" content="Turn a place near you into a little clay-style 3D model. Search, explore, and download. No API keys required.">
+  <title>Nearby3D · A little piece of anywhere</title>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./lib/style.css">
 </head>
 <body>
 <main class="location-demo">
   <header>
-    <p class="eyebrow">A little location. A little imagination.</p>
+    <p class="eyebrow">Little places. Big possibilities.</p>
     <h1>Nearby3D</h1>
-    <p>Build something playful with the places around you.</p>
+    <p>A little piece of somewhere. Made yours.</p>
   </header>
 
   <div class="demo-playground">
-    <section class="demo-sculpture" aria-label="Seattle 3D sample">
-      <div class="demo-art">
+    <section class="demo-sculpture" aria-labelledby="place-name">
+      <div id="model-stage" class="demo-art">
         <img id="demo-fallback" src="./clay/seattle.webp" alt="Clay Space Needle with trees and blue water" width="1254" height="1254">
         <div id="demo-viewer"></div>
       </div>
-      <h2>Space Needle</h2>
-      <p id="model-status" class="demo-note" role="status">Loading the 3D sample…</p>
-      <p class="demo-note">The sample stays here while you try location. Connect your own place lookup to choose a different model.</p>
+      <p id="model-kind" class="eyebrow">Included clay sample</p>
+      <h2 id="place-name">Space Needle</h2>
+      <p id="model-status" class="demo-note" role="status">Loading the 3D viewer…</p>
+      <p id="model-detail" class="demo-note">Pick a place to make something new.</p>
+      <p id="place-source" class="demo-note" hidden><a id="place-map" target="_blank" rel="noopener noreferrer">View this place on OpenStreetMap</a></p>
+      <button id="download-model" class="demo-text-button" type="button" disabled>Keep this place · Download GLB</button>
     </section>
 
     <section class="location-controls" aria-labelledby="location-heading">
-      <p class="eyebrow">Try location services</p>
-      <h2 id="location-heading">Where are you?</h2>
-      <p>Share once, or update as you walk with this page open.</p>
+      <h2 id="location-heading">Where are ya calling from?</h2>
+      <form id="place-form">
+        <label for="place-query" class="sr-only">City, ZIP code, or public landmark</label>
+        <div class="place-search">
+          <input id="place-query" name="place" type="search" maxlength="160" placeholder="City, ZIP, or public landmark" autocomplete="off" required>
+          <button id="search-place" class="demo-primary" type="submit" disabled>Make it</button>
+        </div>
+      </form>
+      <p class="demo-note">Or try <button class="example-place" type="button" data-query="98038">98038</button>, <button class="example-place" type="button" data-query="98074">98074</button>, or <button class="example-place" type="button" data-query="Eiffel Tower, Paris">Paris</button>.</p>
       <div class="location-actions">
-        <button id="locate-once" class="demo-primary" type="button">Use my location</button>
-        <button id="follow-walk" type="button" aria-pressed="false">Follow my walk</button>
+        <button id="locate-once" type="button" disabled>Use my location</button>
+        <button id="follow-walk" type="button" aria-pressed="false" disabled>Follow my walk</button>
         <button id="stop-location" type="button" disabled>Stop & clear</button>
       </div>
-      <p id="location-status" class="demo-note" role="status" aria-live="polite">Location is off. Nothing is requested until you choose.</p>
-      <div id="location-readout" class="location-readout" hidden>
-        <p id="location-kind" class="eyebrow"></p>
-        <dl>
-          <div><dt>Latitude</dt><dd id="location-latitude"></dd></div>
-          <div><dt>Longitude</dt><dd id="location-longitude"></dd></div>
-          <div><dt>Accuracy</dt><dd id="location-accuracy"></dd></div>
-        </dl>
-        <p id="accuracy-note" class="demo-note" hidden>The location is approximate. Check its accuracy before choosing a nearby storefront.</p>
+      <p id="location-status" class="demo-note" role="status" aria-live="polite">Location is off. Choose a place or share your location.</p>
+      <p id="accuracy-note" class="demo-note" hidden></p>
+      <div id="place-results" hidden>
+        <p id="results-heading" class="eyebrow">Choose a nearby place</p>
+        <p id="results-note" class="demo-note" hidden></p>
+        <ul id="place-list" class="place-list" aria-labelledby="results-heading"></ul>
       </div>
-      <button id="try-location-example" class="demo-text-button" type="button">Try example coordinates</button>
-      <p class="demo-note">No API keys. No uploads or saved route. Stop or leave the page to clear the location.</p>
+      <details class="demo-privacy">
+        <summary>How location is used</summary>
+        <p>No permission is requested until you choose location. Coordinates go to your local server to find nearby places; the map provider receives a surrounding map area. Typed searches go to Photon. Nothing is saved as a route.</p>
+        <p>Walking updates run while this page is visible, after at least 100 m and 60 seconds. Stop or hide the page to stop tracking and clear the result. A location reading cannot prove which shop you are facing.</p>
+        <p><a href="https://photon.komoot.io" target="_blank" rel="noopener noreferrer">Photon</a> · <a href="https://ovp.dresel.systems/en/faq.html" target="_blank" rel="noopener noreferrer">Map service & privacy</a></p>
+      </details>
     </section>
   </div>
 
   <section class="code-example" aria-labelledby="code-heading">
-    <h2 id="code-heading">Plug it into your app</h2>
-    <p>The location callback is yours. Use it to select a game object, update a check-in, or call your own place service.</p>
-    <pre><code>import { createLocationTracker } from "nearby3d/location";
+    <h2 id="code-heading">A place you can build with.</h2>
+    <p>Search finds mapped buildings, parks, and water nearby. Their real outlines become a rotatable clay-style model you can take into an app or game. Heights may be estimated; trees and colors are illustrative. These are map sculptures, not photo reconstructions.</p>
+    <pre><code>import { createNearbyExperience } from "nearby3d/experience";
+import "nearby3d/style.css";
 
-const location = createLocationTracker({
-  onLocation: ({ latitude, longitude, accuracy }) =&gt; {
-    // Connect your app's place or model lookup here.
-  },
+const nearby = await createNearbyExperience({
+  container: document.querySelector("#place"),
+  endpoint: "/api/places",
 });
 
-locateButton.onclick = () =&gt; location.locate();
-followButton.onclick = () =&gt; location.start();
-stopButton.onclick = () =&gt; location.stop();
-
-// When your component unmounts:
-// location.dispose();</code></pre>
-    <p class="demo-note">HTTPS or localhost is required for device location. Browser permission stays in the visitor's control.</p>
-  </section>
-
-  <section class="preview-gallery" aria-label="Clay image examples">
-    <figure><img src="./clay/seattle.webp" alt="Clay Space Needle surrounded by evergreen trees" loading="lazy" width="1254" height="1254"><figcaption>Space Needle · GLB + image</figcaption></figure>
-    <figure><img src="./clay/golden-gate.webp" alt="Clay Golden Gate Bridge over blue water" loading="lazy" width="1280" height="1280"><figcaption>Golden Gate Bridge · image preview</figcaption></figure>
+await nearby.search("Kyoto, Japan");
+// Or: await nearby.search({ latitude, longitude });
+// nearby.current.bytes contains the downloadable GLB.
+// nearby.dispose() when your component unmounts.</code></pre>
+    <p class="demo-note">The included Node server provides /api/places. Five-digit inputs are US ZIP codes. No keys or paid generation. Public map services need internet access and may be busy; use your own endpoints when hosting an app.</p>
   </section>
   <footer>
-    <p>Location access supplies coordinates. Identifying a particular shop, getting its photo, and generating a new model require your own adapters.</p>
-    <a href="https://github.com/dakotaradigan/Nearby3D">Get the toolkit</a> · <a href="./sources.html">Sources & models</a>
+    <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. Source and interpretation details are included in downloaded models.</p>
+    <a href="https://github.com/dakotaradigan/Nearby3D">Get the package</a> · <a href="./sources.html">Sources & models</a>
   </footer>
 </main>
 <script type="module" src="./location-demo.js"></script>

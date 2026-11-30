@@ -1,4 +1,30 @@
 <!doctype html>
-<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>Sources · Nearby3D</title><link rel="stylesheet" href="./styles.css"></head>
-<body><main><header><p class="eyebrow">Nearby3D</p><h1>Sources & model notes</h1></header>
-<article><p>The Seattle sample is an artistic interpretation made from an AI-generated reference. Meshy reconstructed the textured 3D mesh; its unseen sides were inferred. It is not an architectural survey.</p><p>The Golden Gate Bridge example is an AI-generated clay-style image. A rotatable Golden Gate Bridge model is not included yet.</p><p>No Google Earth imagery or geometry was used to make these samples. Google Places identifies locations for the optional text-to-3D service; it does not supply model geometry.</p><p>Three.js is MIT licensed. DM Sans is distributed under the SIL Open Font License. Their licenses are included with the project.</p><p>The downloadable brief is a reusable style prompt, not the recorded original generation request.</p><a href="./">Back to the demo</a></article></main></body></html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Sources · Nearby3D</title>
+  <link rel="stylesheet" href="./styles.css">
+</head>
+<body>
+<main class="location-demo">
+  <header><p class="eyebrow">Nearby3D</p><h1>Sources &amp; models</h1></header>
+  <article>
+    <h2>Your map sculpture</h2>
+    <p>Building, park, and water outlines come from <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a>, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>. Nearby3D turns those mapped outlines into real 3D geometry. Heights may be estimated; colors, clay surfaces, and park trees are illustrative. These are map sculptures, not photo reconstructions.</p>
+    <p>A shop may share a building with other businesses. When its map point sits inside a building, the model uses that containing building's outline and includes a note. It does not establish that shop's exact facade or floor area. Map data may be incomplete or outdated.</p>
+    <p>Downloaded GLBs include the place source, OpenStreetMap attribution, and interpretation notes. Please keep the attribution when displaying or sharing a model.</p>
+    <h2>Maps and location</h2>
+    <p>Typed public-place searches use <a href="https://github.com/komoot/photon#demo-server">Photon</a>. Nearby geometry comes from <a href="https://ovp.dresel.systems/en/faq.html">Dresel's regional Overpass services, including their usage and privacy policies</a>. These shared services need internet access and do not guarantee availability.</p>
+    <p>Location is off until you choose it. Coordinates go to the app's server for lookup; the map provider receives a surrounding area rounded to a map grid. Nearby3D does not save a route or log coordinates. Stop or hide the page to end tracking. Typed search is available without device permission.</p>
+    <p><a href="https://download.geofabrik.de/technical.html">Geofabrik extract boundaries</a> select the appropriate regional provider. They are OpenStreetMap-derived polygons used for routing, not part of the sculpture. Their attribution and provenance are retained in the package.</p>
+    <h2>The original clay samples</h2>
+    <p>The included Seattle Space Needle is an artistic interpretation made from an AI-generated reference. Meshy reconstructed the textured mesh; unseen sides were inferred. The Golden Gate Bridge concept is an AI-generated clay image, with no corresponding textured model included. Neither sample uses Google Earth imagery or geometry.</p>
+    <p>Fresh map sculptures are built from polygons and have a different level of detail from these original samples. The separate optional AI studio requires model-provider credentials; the map sculpture app does not.</p>
+    <h2>Libraries</h2>
+    <p>Three.js is MIT licensed. DM Sans uses the SIL Open Font License. Their licenses are included with the project. See <a href="https://github.com/dakotaradigan/Nearby3D/blob/main/docs/assets.md">asset provenance</a> for details.</p>
+    <p><a href="./">Back to Nearby3D</a></p>
+  </article>
+</main>
+</body>
+</html>

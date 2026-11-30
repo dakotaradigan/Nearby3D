@@ -1,68 +1,123 @@
 # Build with Nearby3D
 
-The browser package is independent of the Python demo and generation service. Use it to put a small rotatable object inside your own interface. It renders on interaction rather than running a continuous animation loop.
+Nearby3D includes a browser experience, a Node place service, and lower-level viewer and location modules. The complete path is **place lookup → mapped outline → clay mesh → rotatable viewer → GLB download**. It needs no model-generation credentials.
 
-## Add a viewer
-
-Install directly from GitHub; the package has not been published to the npm registry:
+## Install
 
 ```sh
 npm install github:dakotaradigan/Nearby3D
 ```
 
-For a browser app built with Vite or another bundler that supports assets referenced by `new URL(..., import.meta.url)`:
+Use a browser bundler that supports `new URL(..., import.meta.url)` assets, such as Vite. Create the viewer after its container exists and dispose it on component unmount.
+
+## Add the browser experience
+
+```js
+import { createNearbyExperience } from "nearby3d/experience";
+import "nearby3d/style.css";
+
+const nearby = await createNearbyExperience({
+  container: document.querySelector("#place"),
+  endpoint: "/api/places",
+  onState({ status, message }) {
+    document.querySelector("#status").textContent = message;
+  },
+  onResults({ places }) {
+    // Render choices; call nearby.select(place.id) when clicked.
+    renderPlaceChoices(places);
+  },
+  onPlace(snapshot) {
+    // null while searching/resetting; otherwise { place, bytes, attribution }.
+    setDownloadEnabled(Boolean(snapshot));
+  },
+});
+
+await nearby.search("Kyoto, Japan");
+// await nearby.search({ latitude: 47.6205, longitude: -122.3493 });
+// await nearby.select(nearby.results.places[1].id);
+// await nearby.reset(); // Cancel work, clear results, return to the Seattle sample.
+// nearby.dispose();
+```
+
+Provide the `#place` container, a status element, and your own choice/download UI. A width such as `280px` produces a compact square viewer. The callback helpers above belong to your app; `frontend/location-demo.js` shows the complete ready-to-run frontend.
+
+`search()` automatically builds the first usable result. `select(id)` builds another result from that search without another provider lookup. Both resolve to `{ place, bytes, attribution }` on success and `null` on operational failure; display errors from `onState`. New searches cancel older requests and stale results cannot replace the latest selection. `current` is `null` while pending or after failure, so disable downloads then. An optional `signal` cancels initialization and disposes the experience when aborted.
+
+State statuses are `loading`, `idle`, `searching`, `building`, `ready`, and `error`. Add a blur/reveal class during pending states, as the included frontend does. The sculpture is real geometry; the transition is visual feedback.
+
+## Mount the Node service
+
+`npm run dev` already serves the frontend and `/api/places`. For an existing Node app:
+
+```js
+import { createServer } from "node:http";
+import { createPlaceService } from "nearby3d/server";
+import { createPlacesHandler } from "nearby3d/server/handler";
+
+const service = createPlaceService({
+  geocoderUrl: process.env.NEARBY3D_GEOCODER_URL || undefined,
+  overpassUrl: process.env.NEARBY3D_OVERPASS_URL || undefined,
+});
+const handlePlaces = createPlacesHandler({ service });
+
+createServer(async (request, response) => {
+  if (await handlePlaces(request, response)) return;
+  // Serve your application/assets here, or pass to your existing handler.
+  response.writeHead(404);
+  response.end("Not found");
+}).listen(8090, "127.0.0.1");
+```
+
+The handler accepts `GET /api/places?query=Kyoto%2C%20Japan` or `GET /api/places?latitude=47.6205&longitude=-122.3493`, with one input form per request. It returns `true` when handled and `false` for another route. Keep it on the same origin as your frontend; configure your development proxy if using a separate frontend dev server. Do not include query strings in access logs because coordinate requests contain location data.
+
+For non-HTTP use, call `await service.search({ query: "98038" })` or `await service.search({ latitude, longitude, signal })`. Results include `center`, `label`, `places`, `attribution`, and an optional coverage warning. Each place has an OSM ID, name, kind, distance, source URL, address when mapped, and a GeoJSON Polygon. Buildings also include height and its source. A shop in a shared building includes a separate building source and explanatory note.
+
+The default providers are Photon and Dresel's regional Overpass services. Their public capacity is shared: one lookup at a time, at least two seconds apart; public map responses have a bounded, five-minute memory cache. No device-location or typed-query cache is written to disk. Endpoint URLs are server configuration, not browser input. Use your own compatible endpoints when hosting at scale and retain OpenStreetMap attribution.
+
+## Download the current mesh
+
+```js
+function downloadCurrent(nearby) {
+  if (!nearby.current) return;
+  const blob = new Blob([nearby.current.bytes], { type: "model/gltf-binary" });
+  const url = URL.createObjectURL(blob);
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = "my-nearby-place.glb";
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+```
+
+The GLB includes mesh/material data and source metadata. Preserve its attribution when sharing it. A map sculpture reflects a mapped outline; colors, decorative trees, and missing heights are interpretations. It contains no physics or collision behavior; add those in your game engine as needed.
+
+## Use only the viewer or builder
 
 ```js
 import { createNearby3D } from "nearby3d";
 import "nearby3d/style.css";
 
-const sculpture = await createNearby3D({
-  container: document.querySelector("#place"),
-});
-
-// When the page or component unmounts:
-// sculpture.dispose();
-```
-
-Give the container a width, such as `240px`; the viewer fits a square within it. Create a separate instance for each card or game panel. In a React/Vue/Svelte app, mount it after the DOM element exists and dispose it when the component unmounts. The package can be imported during server rendering, but the viewer must be created in the browser.
-
-For a plain HTML page, copy `frontend/lib`, `frontend/vendor/three`, and `frontend/clay` under the same parent on your web server. Load `lib/style.css` and import `createNearby3D` from `./lib/index.js` in a module script. The viewer makes no location requests or paid generation calls. The separate location controller requests permission only when your code calls it; see [location integration](location.md).
-
-## Bring your own model
-
-```js
-const sculpture = await createNearby3D({
+const viewer = await createNearby3D({
   container: document.querySelector("#reward"),
-  model: "/models/my-local-park.glb",
-  poster: "/images/my-local-park.webp",
-  label: "Explore your park collectible",
-  onViewChange: ({ yaw, elevation }) => saveView({ yaw, elevation }),
+  model: "/models/my-place.glb",
+  label: "Explore this place",
 });
 
-sculpture.setView(Math.PI / 4, 0.12);
-sculpture.reset();
-
-const response = await fetch("/models/next-reward.glb");
-if (!response.ok) throw new Error("Reward model unavailable");
-await sculpture.replace(await response.arrayBuffer());
+viewer.setView(Math.PI / 4, 0.12);
+// await viewer.replace(nextGlbBytes);
+// viewer.dispose();
 ```
 
-`model` accepts a URL, `ArrayBuffer`, or typed array of GLB bytes. An optional `AbortSignal` cancels the initial load. `replace(bytes)` swaps the model while keeping the viewer; await each replacement before starting another. `dispose()` releases the renderer, listeners, observer, and owned elements without clearing the rest of your container.
+Omit `model` to use the included Space Needle. `model` accepts a URL, ArrayBuffer, or typed array; `poster` supplies an optional loading image. Await replacements, or use `createNearbyExperience` for managed selection and cancellation. Disposal removes only the viewer's own elements and releases its renderer and listeners.
 
-Use textured GLB files compatible with the included Three.js loader. The clay renderer uses matte, nonmetallic materials. It is a display component; it does not add physics, collision meshes, or game-engine behavior. For those, load the GLB directly in your engine.
+For your own map data, import `createPlaceSculpture` and `exportSculptureGlb` from `nearby3d/sculpture`. Pass a place with `id`, `name`, `kind` (`building`, `park`, or `water`), and a closed GeoJSON Polygon in longitude/latitude order. Optional `heightM` and `heightSource` describe building height. The builder returns a Three.js Group; the exporter returns GLB bytes. Dispose the group's geometries and materials when finished.
 
-## Optional place-to-model service
+## Add device location
 
-The Python service exposes `GET /api/clay/capabilities`, `POST /api/clay/jobs`, and job/model polling routes. It resolves typed places through Google, optionally ranks returned candidates with Jev, and requests models from Meshy. Keep that service and its credentials on your server; the browser package has no provider keys.
+Connect `createLocationTracker` to explicit location buttons and pass accepted fixes to `nearby.search(position)`. See [the complete location example](location.md). The included app waits for an accuracy estimate of 100 meters or better and throttles walking searches; a location fix is not proof of an exact storefront match.
 
-The current generation flow is text-to-3D and needs live verification. It produces an interpretation, not a faithful storefront reconstruction. Opt-in foreground location updates are available through `createLocationTracker`; place matching and permitted reference-image generation remain separate work. See [location integration](location.md) and [walking mode](walking-mode.md).
+## Optional AI studio
 
-## Example starting points
-
-- **Social check-ins:** pair a location caption with a tiny landmark people can spin.
-- **Travel collectibles:** unlock a place-shaped keepsake after visiting a city or park.
-- **Neighborhood games:** use a familiar building as a quest marker, reward, or inventory object.
-- **Creative posts:** use the preview images as visual inspiration for a location-themed card or story.
-- **Map companions:** open a model next to a selected point of interest.
-
-These are ideas to build with the package, not prebuilt apps. The included Space Needle has a GLB and an image. Golden Gate Bridge is currently a clay-style image preview only.
+The Python service's `/studio.html` and `/api/clay/*` routes are separate from this Node map service. They support Google place lookup, optional Jev ranking, and paid Meshy text-to-3D generation with server-side credentials. They do not provide `/api/places`. Photo-based reconstruction additionally needs suitable reference imagery and a corresponding image-to-3D integration; Google imagery is not authorized reconstruction input simply because it can be viewed.

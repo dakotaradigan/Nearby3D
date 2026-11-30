@@ -85,3 +85,21 @@ article p { margin:20px 0; }
 .code-example pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#e9ede5; border-radius:12px; padding:20px; font-size:14px; line-height:1.65; }
 .location-demo .preview-gallery { max-width:600px; margin:40px auto 0; }
 @media(max-width:680px) { .demo-playground { grid-template-columns:1fr; gap:28px; } .demo-art { width:240px; } .location-demo { padding:32px 20px; } }
+
+.place-search { display:flex; align-items:center; border:1px solid var(--hairline-strong); border-radius:12px; background:#fff; padding:5px; gap:6px; }
+.place-search input { min-width:0; width:100%; padding:10px 8px; border:0; background:transparent; color:var(--ink); }
+.place-search button { flex:none; min-height:44px; padding:10px 16px; border:0; border-radius:8px; background:var(--link); color:#fff; cursor:pointer; }
+button:disabled { opacity:.45; cursor:default; }
+.example-place { padding:4px 2px; min-height:32px; border:0; background:transparent; color:var(--link); text-decoration:underline; text-underline-offset:3px; cursor:pointer; }
+.place-list { list-style:none; margin:0; padding:0; display:grid; gap:6px; max-height:300px; overflow:auto; }
+.place-list button { display:flex; flex-direction:column; align-items:flex-start; text-align:left; gap:3px; width:100%; border:1px solid var(--hairline-strong); border-radius:9px; padding:10px 12px; background:transparent; color:var(--ink); cursor:pointer; }
+.place-list button[aria-pressed="true"] { background:#e0e9df; border-color:var(--link); }
+.place-list small { font-size:14px; color:var(--muted); }
+.demo-art { transition:filter .3s ease, opacity .3s ease; }
+.demo-art.is-revealing { filter:blur(9px); opacity:.45; }
+.demo-privacy { margin-top:20px; font-size:14px; color:var(--muted); }
+.demo-privacy summary { cursor:pointer; width:fit-content; min-height:40px; padding:8px 0; }
+.demo-privacy p { margin:8px 0; }
+#model-detail { max-width:360px; margin:10px auto; }
+#place-name { overflow-wrap:anywhere; }
+@media(prefers-reduced-motion:reduce) { .demo-art { transition:none; } }

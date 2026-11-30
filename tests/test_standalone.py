@@ -15,7 +15,10 @@ class StandaloneTests(unittest.IsolatedAsyncioTestCase):
         with tempfile.TemporaryDirectory() as folder:
             app = build_app(Settings(data_dir=Path(folder)))
             async with httpx.AsyncClient(transport=httpx.ASGITransport(app=app), base_url="http://localhost") as client:
-                page = await client.get('/')
+                entry = await client.get('/')
+                self.assertEqual(entry.status_code, 307)
+                self.assertEqual(entry.headers['location'], '/studio.html')
+                page = await client.get('/studio.html')
                 self.assertEqual(page.status_code, 200)
                 self.assertIn('Nearby3D', page.text)
                 self.assertNotIn('ask-bar', page.text)
@@ -26,7 +29,7 @@ class StandaloneTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual((await client.get('/api/resume')).status_code, 404)
                 self.assertIn("script-src 'self'", page.headers['content-security-policy'])
                 self.assertEqual(page.headers['permissions-policy'], 'geolocation=(self), camera=(), microphone=()')
-                self.assertIn('Use my location', page.text)
+                self.assertIn('Nearby3D', page.text)
                 self.assertEqual((await client.get('/lib/location.js')).status_code, 200)
                 self.assertEqual((await client.get('/studio.html')).status_code, 200)
                 self.assertEqual((await client.post('/api/clay/jobs', content='x'*4097)).status_code, 413)
