@@ -9,7 +9,7 @@ Nearby3D is a playful toolkit for adding place-inspired 3D objects to apps, soci
 - Google Maps/Earth imagery is not an authorized reconstruction input merely because attribution is present. See `docs/walking-mode.md`.
 - Location and camera access are separate, opt-in capabilities. No background route collection by default.
 - Preserve paid-request deduplication, durable budgets, and no automatic retries after uncertain paid POSTs.
-- Use a branch/PR for changes for repository changes. Do not deploy or change repository visibility without user authorization.
+- Use a branch/PR for repository changes. Do not deploy or change repository visibility without user authorization.
 - Commits are authored by Dakota Radigan. No AI co-author trailers.
 
-Checks: `python -m unittest discover -s tests -t .` and `node frontend/tests/clay-showcase.test.cjs`.
+Checks: `python -m unittest discover -s tests -t .` and `npm test`.

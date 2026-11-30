@@ -61,3 +61,27 @@ article p { margin:20px 0; }
 .home-clay-gift > p,.home-clay-gift-actions button { font-size:16px; }
 @media(max-width:400px) { main { padding:32px 20px; } .home-clay-stage { width:260px; height:250px; } }
 @media(prefers-reduced-motion:reduce) { .home-clay-stage { transition:none; } }
+
+.location-demo { width:min(100%,980px); }
+.demo-playground { display:grid; grid-template-columns:minmax(0,.9fr) minmax(0,1.1fr); gap:40px; align-items:center; margin-top:32px; }
+.location-demo h2 { font-size:1.4rem; line-height:1.3; font-weight:500; letter-spacing:-.02em; margin:0 0 12px; }
+.demo-sculpture { text-align:center; min-width:0; }
+.demo-art { position:relative; width:min(100%,320px); aspect-ratio:1; margin:0 auto 16px; }
+#demo-fallback { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
+.location-controls { min-width:0; }
+.location-actions { display:flex; flex-wrap:wrap; gap:8px; margin:20px 0 12px; }
+.location-actions button,.demo-text-button { min-height:44px; border:1px solid var(--hairline-strong); border-radius:8px; padding:9px 13px; background:transparent; color:var(--ink); cursor:pointer; }
+.location-actions .demo-primary,.location-actions button[aria-pressed="true"] { background:var(--link); border-color:var(--link); color:#fff; }
+.location-actions button:disabled { opacity:.45; cursor:default; }
+.demo-text-button { border:0; padding:8px 0; color:var(--link); text-decoration:underline; text-underline-offset:4px; }
+.demo-note { font-size:14px; color:var(--muted); line-height:1.6; }
+.location-readout { margin:16px 0; padding:14px 0; border-top:1px solid var(--hairline-strong); border-bottom:1px solid var(--hairline-strong); }
+.location-readout .eyebrow { margin:0 0 8px; }
+.location-readout dl { margin:0; display:grid; gap:6px; }
+.location-readout dl div { display:flex; justify-content:space-between; flex-wrap:wrap; gap:8px; }
+.location-readout dt { color:var(--muted); }
+.location-readout dd { margin:0; font-variant-numeric:tabular-nums; }
+.code-example { margin-top:48px; padding-top:28px; border-top:1px solid var(--hairline-strong); }
+.code-example pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#e9ede5; border-radius:12px; padding:20px; font-size:14px; line-height:1.65; }
+.location-demo .preview-gallery { max-width:600px; margin:40px auto 0; }
+@media(max-width:680px) { .demo-playground { grid-template-columns:1fr; gap:28px; } .demo-art { width:240px; } .location-demo { padding:32px 20px; } }

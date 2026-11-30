@@ -1,4 +1,5 @@
 import { createClayViewer } from "./viewer.js";
+export { createLocationTracker } from "./location.js";
 
 export const seattleModelUrl = new URL("../clay/seattle.glb", import.meta.url).href;
 export const seattlePreviewUrl = new URL("../clay/seattle.webp", import.meta.url).href;
