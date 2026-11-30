@@ -3,7 +3,7 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Turn a place near you into a little clay-style 3D model. Search, explore, and download. No API keys required.">
+  <meta name="description" content="A reusable building block for turning place data into clay-style 3D models. Explore the example, then connect your own data and services.">
   <title>Nearby3D · A little piece of anywhere</title>
   <link rel="stylesheet" href="./styles.css">
   <link rel="stylesheet" href="./lib/style.css">
@@ -76,7 +76,7 @@ await nearby.search("Kyoto, Japan");
 // Or: await nearby.search({ latitude, longitude });
 // nearby.current.bytes contains the downloadable GLB.
 // nearby.dispose() when your component unmounts.</code></pre>
-    <p class="demo-note">The included Node server provides /api/places. Five-digit inputs are US ZIP codes. No keys or paid generation. Public map services need internet access and may be busy; use your own endpoints when hosting an app.</p>
+    <p class="demo-note">This local example uses public map endpoints that accept requests without keys. It builds meshes in your browser and includes no access to Dakota's accounts or hosted services. For your app, connect your own data and backend; services that require credentials need your own server-side keys. Five-digit inputs here are US ZIP codes.</p>
   </section>
   <footer>
     <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. Source and interpretation details are included in downloaded models.</p>

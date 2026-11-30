@@ -1,6 +1,6 @@
 # Walking mode: discover a nearby shape
 
-**Follow my walk** connects opt-in foreground location to real nearby map results and new clay-style meshes. A location update searches mapped buildings, shops, parks, and water; the first usable result becomes a sculpture, and the visitor can choose another result. This is part of the default Node app, not a paid generation queue.
+**Follow my walk** demonstrates how to combine Nearby3D's location, mesh-builder, and viewer primitives. A location update searches mapped buildings, shops, parks, and water; the first usable result becomes a sculpture, and the visitor can choose another result. The example runs in your own Node app and builds geometry locally. You can reuse that flow in a game, social app, or your own experience.
 
 ## What happens on a walk
 
@@ -24,9 +24,9 @@ Live map checks include QFC at 4570 Klahanie Drive Southeast (building way `2209
 
 Building and park outlines must exist in the source data. A pin without a usable polygon does not become an invented local model. Empty or unavailable results produce an explanation and allow a new search. Maps are community-maintained and may be incomplete or outdated. Typed city and ZIP searches operate near their returned center.
 
-New selections supersede older requests; a late response cannot replace the latest choice. The browser serializes viewer replacement, keeps downloads disabled until a model is ready, and clears pending work on reset. Geometry is built locally, so walking updates do not incur model-generation charges.
+New selections supersede older requests; a late response cannot replace the latest choice. The browser serializes viewer replacement, keeps downloads disabled until a model is ready, and clears pending work on reset. Geometry is built locally; any provider or hosting costs depend on the services you choose for your app.
 
-The server uses bounded public-map queries and a short memory cache. Public services may be busy or unavailable. Configure compatible endpoints with suitable capacity for a hosted app, retain attribution, and test the experience on actual devices before relying on walking behavior in a game.
+The local example uses anonymous public Photon/Dresel map connectors, bounded queries, and a short memory cache. They require no key for that example, but remain shared third-party services subject to provider policies and outages. They provide no access to Dakota's accounts, credits, or hosting. Run your own backend and [configure compatible endpoints or your own data](integration.md#bring-your-own-data-and-services) for a hosted app; retain attribution and test walking behavior on actual devices.
 
 ## Privacy and foreground use
 
@@ -36,7 +36,7 @@ A normal webpage cannot promise reliable updates with the phone locked or the br
 
 ## The separate photo-based direction
 
-Matching an exact storefront's appearance needs a suitable reference image and an image-to-3D flow. That is separate from the working map sculpture path. The optional Python studio currently requests text-to-3D interpretations, not verified facade reconstructions.
+Matching an exact storefront's appearance needs a suitable reference image and an image-to-3D flow. That is separate from the map sculpture primitive. The optional Python studio requests text-to-3D interpretations, not verified facade reconstructions; Google, Meshy, and optional Jev integrations require your own provider accounts, server-side keys, credits, and hosting.
 
 A future photo flow should use an image the visitor may upload or another appropriately licensed reference, verify that it shows the selected branch, strip unnecessary GPS/EXIF metadata, and explain model processing before sending it to a provider. A single image still leaves hidden geometry to inference. Jev could help rank verified candidates but should not invent a place or certify a photo based on its name alone.
 
