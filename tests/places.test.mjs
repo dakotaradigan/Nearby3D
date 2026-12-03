@@ -132,3 +132,97 @@ test("an artwork inside a building is not relabeled as the building or a storefr
   const result = selectPlaces([square(1), artwork], center);
   assert(!result.some(place => place.id === "node/100"));
 });
+
+async function promptly(promise) {
+  let timer;
+  try {
+    return await Promise.race([promise, new Promise((_, reject) => {
+      timer = setTimeout(() => reject(new Error("Provider cleanup did not finish promptly")), 1000);
+    })]);
+  } finally { clearTimeout(timer); }
+}
+
+test("rejected HTTP and oversized-header responses abort and cancel unread bodies", async () => {
+  for (const init of [{ status: 503 }, { headers: { "Content-Length": String(7 * 1024 * 1024) } }]) {
+    let cancelled = 0, fetchSignal;
+    const remote = new Response(new ReadableStream({
+      start(controller) { controller.enqueue(new Uint8Array([123])); },
+      cancel() { cancelled++; return new Promise(() => {}); },
+    }), init);
+    const service = createPlaceService({ ...options, fetch: async (_url, request) => {
+      fetchSignal = request.signal; return remote;
+    } });
+    await promptly(assert.rejects(service.search(center), { status: init.status ? 503 : 422 }));
+    assert.equal(fetchSignal.aborted, true);
+    assert.equal(cancelled, 1, "cleanup starts even if the stream's cancel hook never settles");
+    assert.equal(remote.body.locked, false);
+  }
+});
+
+test("streamed response overflow aborts, cancels once and releases its reader", async () => {
+  let cancelled = 0, fetchSignal;
+  const remote = new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new Uint8Array(6 * 1024 * 1024 + 1)); },
+    cancel() { cancelled++; return new Promise(() => {}); },
+  }));
+  const service = createPlaceService({ ...options, fetch: async (_url, request) => {
+    fetchSignal = request.signal; return remote;
+  } });
+  await promptly(assert.rejects(service.search(center), { status: 422 }));
+  assert.equal(fetchSignal.aborted, true);
+  assert.equal(cancelled, 1);
+  assert.equal(remote.body.locked, false);
+});
+
+test("read errors abort transport and release the failed reader", async () => {
+  let fetchSignal;
+  const remote = new Response(new ReadableStream({
+    start(controller) { controller.error(new Error("provider stream failed")); },
+  }));
+  const service = createPlaceService({ ...options, fetch: async (_url, request) => {
+    fetchSignal = request.signal; return remote;
+  } });
+  await promptly(assert.rejects(service.search(center), { status: 503 }));
+  assert.equal(fetchSignal.aborted, true);
+  assert.equal(remote.body.locked, false);
+});
+
+test("caller abort and deadline stop an in-progress body even if cancellation hangs", async () => {
+  for (const callerAbort of [true, false]) {
+    let cancelled = 0, fetchSignal;
+    const controller = new AbortController();
+    const remote = new Response(new ReadableStream({
+      cancel() { cancelled++; return new Promise(() => {}); },
+    }));
+    const service = createPlaceService({ ...options, timeoutMs: callerAbort ? 1000 : 20, fetch: async (_url, request) => {
+      fetchSignal = request.signal; return remote;
+    } });
+    const pending = service.search({ ...center, signal: controller.signal });
+    const checked = assert.rejects(pending, callerAbort ? { name: "AbortError" } : { status: 503 });
+    if (callerAbort) {
+      await new Promise(resolve => setImmediate(resolve));
+      assert.equal(remote.body.locked, true, "abort while the reader is waiting for data");
+      controller.abort();
+    }
+    await promptly(checked);
+    assert.equal(fetchSignal.aborted, true);
+    assert.equal(cancelled, 1);
+    assert.equal(remote.body.locked, false);
+  }
+});
+
+test("fully consumed successful responses do not abort reusable transports", async () => {
+  let fetchSignal, cancelled = 0;
+  const remote = new Response(new ReadableStream({
+    start(controller) { controller.enqueue(new TextEncoder().encode('{"elements":[]}')); controller.close(); },
+    cancel() { cancelled++; },
+  }));
+  const service = createPlaceService({ ...options, timeoutMs: 20, fetch: async (_url, request) => {
+    fetchSignal = request.signal; return remote;
+  } });
+  assert.deepEqual((await service.search(center)).places, []);
+  await new Promise(resolve => setTimeout(resolve, 35));
+  assert.equal(cancelled, 0);
+  assert.equal(fetchSignal.aborted, false, "completed requests remove their deadline");
+  assert.equal(remote.body.locked, false);
+});

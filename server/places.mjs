@@ -202,31 +202,52 @@ export function createPlaceService({
     const cancel = () => abort.abort(signal?.reason);
     signal?.throwIfAborted();
     signal?.addEventListener("abort", cancel, { once: true });
+    let response, reader, bodyComplete = false, cancellationStarted = false;
+    function cancelBody(reason) {
+      const body = reader || response?.body;
+      if (!body || bodyComplete || cancellationStarted) return;
+      cancellationStarted = true;
+      // Abort the transport as well as cancelling its body. A custom stream's
+      // cancel hook may never settle, so cleanup must not await that hook.
+      try { Promise.resolve(body.cancel(reason)).catch(() => {}); }
+      catch { /* An errored or already released stream has no readable body. */ }
+    }
+    const aborted = () => cancelBody(abort.signal.reason);
+    abort.signal.addEventListener("abort", aborted, { once: true });
     const timer = setTimeout(() => abort.abort(new Error("Map service timed out")), timeoutMs);
     timer.unref?.();
     try {
-      const response = await fetcher(url, { ...init, signal: abort.signal, headers: { Accept: "application/json", "User-Agent": userAgent, ...init?.headers } });
+      response = await fetcher(url, { ...init, signal: abort.signal, headers: { Accept: "application/json", "User-Agent": userAgent, ...init?.headers } });
+      abort.signal.throwIfAborted();
       if (!response.ok) throw new PlaceError(response.status === 429 || response.status === 504 ? "The public map service is busy. Wait a moment and try again." : "The public map service could not complete this lookup.", 503, "provider_unavailable");
       if (Number(response.headers.get("content-length")) > 6 * 1024 * 1024) throw new PlaceError("This map area contains too much detail. Try a more specific place.", 422, "area_too_large");
       let size = 0;
       const chunks = [];
-      const reader = response.body.getReader();
+      reader = response.body.getReader();
       while (true) {
         const { done, value } = await reader.read();
-        if (done) break;
+        abort.signal.throwIfAborted();
+        if (done) { bodyComplete = true; break; }
         size += value.byteLength;
-        if (size > 6 * 1024 * 1024) { await reader.cancel(); throw new PlaceError("This map area contains too much detail. Try a more specific place.", 422, "area_too_large"); }
+        if (size > 6 * 1024 * 1024) throw new PlaceError("This map area contains too much detail. Try a more specific place.", 422, "area_too_large");
         chunks.push(value);
       }
       const bytes = new Uint8Array(size);
       let offset = 0; for (const chunk of chunks) { bytes.set(chunk, offset); offset += chunk.byteLength; }
       return JSON.parse(new TextDecoder().decode(bytes));
     } catch (error) {
+      if (!bodyComplete) {
+        abort.abort(error);
+        // Also covers aborts that happened before fetch returned its response.
+        cancelBody(error);
+      }
       if (signal?.aborted) throw signal.reason || error;
       if (error instanceof PlaceError) throw error;
       throw new PlaceError("The public map service is unavailable or timed out. Try again shortly.", 503, "provider_unavailable");
     } finally {
+      reader?.releaseLock();
       clearTimeout(timer); signal?.removeEventListener("abort", cancel);
+      abort.signal.removeEventListener("abort", aborted);
     }
   }
   return {

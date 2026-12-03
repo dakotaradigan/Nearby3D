@@ -134,6 +134,8 @@ viewer.setView(Math.PI / 4, 0.12);
 
 Omit `model` to use the included Space Needle. `model` accepts a URL, ArrayBuffer, or typed array; `poster` supplies an optional loading image. Await replacements, or use `createNearbyExperience` for managed selection and cancellation. Disposal removes only the viewer's own elements and releases its renderer and listeners.
 
+Models must be static, self-contained GLB 2.0 files within the viewer's size and decoded-resource limits. External image/buffer URLs and unsupported features are rejected before rendering. See [security and resource limits](security.md) before connecting uploaded or generated assets.
+
 For your own map data, import `createPlaceSculpture` and `exportSculptureGlb` from `nearby3d/sculpture`. Pass a place with `id`, `name`, `kind` (`building`, `park`, or `water`), and a closed GeoJSON Polygon in longitude/latitude order. Optional `heightM` and `heightSource` describe building height. The builder returns a Three.js Group; the exporter returns GLB bytes. Dispose the group's geometries and materials when finished.
 
 ## Add device location

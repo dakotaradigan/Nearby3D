@@ -13,9 +13,13 @@ from urllib.parse import urlsplit
 import httpx
 
 from app.config import Settings
+from app.image_limits import image_dimensions
 
 MESHY_URL = "https://api.meshy.ai/openapi/v2/text-to-3d"
 MAX_MODEL_BYTES = 20 * 1024 * 1024
+MAX_MODEL_JSON_BYTES = 2 * 1024 * 1024
+MAX_MODEL_IMAGES = 64
+MAX_MODEL_PIXELS = 16 * 1024 * 1024
 STYLE = (
     "A small fully three-dimensional handmade clay diorama, recognizable from all sides. "
     "Soft matte clay, subtle fingerprints, gently imperfect edges, warm ivory, "
@@ -146,36 +150,87 @@ async def download_model(http: httpx.AsyncClient, url: str) -> bytes:
 
 
 def prepare_glb(raw: bytes) -> bytes:
-    """Embed texture data for the existing CSP; reject external asset requests."""
+    """Bound expansion before embedding textures; never fetch external assets."""
+    try:
+        return _prepare_glb(raw)
+    except ClayError:
+        raise
+    except (ValueError, TypeError, KeyError, IndexError, struct.error, RecursionError):
+        raise ClayError("The sculpture file isn’t a supported GLB.") from None
+
+
+def _prepare_glb(raw: bytes) -> bytes:
     if len(raw) < 28 or len(raw) > MAX_MODEL_BYTES or raw[:4] != b"glTF":
         raise ClayError("The sculpture file couldn’t be opened.")
     _, version, total = struct.unpack_from("<4sII", raw)
     json_size, kind = struct.unpack_from("<II", raw, 12)
-    if version != 2 or total != len(raw) or kind != 0x4E4F534A or json_size > 2 * 1024 * 1024:
+    if (version != 2 or total != len(raw) or kind != 0x4E4F534A
+            or json_size > MAX_MODEL_JSON_BYTES or json_size % 4 or 28 + json_size > len(raw)):
         raise ClayError("The sculpture file isn’t a supported GLB.")
     model = json.loads(raw[20:20 + json_size])
+    if not isinstance(model, dict):
+        raise ClayError("The sculpture file isn’t a supported GLB.")
     offset = 20 + json_size
     size, kind = struct.unpack_from("<II", raw, offset)
-    binary = raw[offset + 8:offset + 8 + size]
-    if kind != 0x004E4942 or len(binary) != size or offset + 8 + size != len(raw):
+    binary = memoryview(raw)[offset + 8:offset + 8 + size]
+    if kind != 0x004E4942 or size % 4 or len(binary) != size or offset + 8 + size != len(raw):
         raise ClayError("The sculpture file is incomplete.")
-    if any(b.get("uri") for b in model.get("buffers", [])) or len(model.get("buffers", [])) != 1:
+    buffers = model.get("buffers", [])
+    if (not isinstance(buffers, list) or len(buffers) != 1
+            or not isinstance(buffers[0], dict) or "uri" in buffers[0]):
         raise ClayError("The sculpture must contain all of its geometry.")
+    declared_length = buffers[0].get("byteLength")
+    if type(declared_length) is not int or not 0 <= declared_length <= size or size - declared_length > 3:
+        raise ClayError("The sculpture file is incomplete.")
     if set(model.get("extensionsRequired", [])) - {"KHR_mesh_quantization", "KHR_materials_unlit", "KHR_texture_transform"}:
         raise ClayError("The sculpture uses an unsupported model format.")
-    for item in model.get("images", []):
-        if "bufferView" not in item:
+    images, views = model.get("images", []), model.get("bufferViews", [])
+    if not isinstance(images, list) or len(images) > MAX_MODEL_IMAGES or not isinstance(views, list):
+        raise ClayError("That sculpture has too many textures.")
+    plan = []
+    uri_bytes = 0
+    pixels = 0
+    for item in images:
+        if not isinstance(item, dict) or "bufferView" not in item or "uri" in item:
             raise ClayError("The sculpture must include its textures.")
-        view = model["bufferViews"][item.pop("bufferView")]
-        start, length = view.get("byteOffset", 0), view["byteLength"]
-        mime = item.pop("mimeType", "")
-        if view.get("buffer", 0) != 0 or start < 0 or length < 0 or start + length > len(binary) or mime not in {"image/png", "image/jpeg", "image/webp"}:
+        index = item["bufferView"]
+        if type(index) is not int or not 0 <= index < len(views) or not isinstance(views[index], dict):
             raise ClayError("The sculpture texture couldn’t be opened.")
-        item["uri"] = f"data:{mime};base64," + base64.b64encode(binary[start:start + length]).decode("ascii")
+        view = views[index]
+        start, length = view.get("byteOffset", 0), view["byteLength"]
+        mime = item.get("mimeType", "")
+        if (view.get("buffer", 0) != 0 or type(start) is not int or type(length) is not int
+                or start < 0 or length <= 0 or start + length > declared_length
+                or mime not in {"image/png", "image/jpeg", "image/webp"}):
+            raise ClayError("The sculpture texture couldn’t be opened.")
+        width, height = image_dimensions(binary[start:start + length], mime)
+        pixels += width * height
+        if pixels > MAX_MODEL_PIXELS:
+            raise ClayError("That sculpture’s textures are too large.")
+        # Count every serialized URI, including references that share texture bytes.
+        uri_bytes += len(f"data:{mime};base64,") + 4 * ((length + 2) // 3)
+        if uri_bytes > MAX_MODEL_BYTES:
+            raise ClayError("That sculpture is too large for this little showcase.")
+        item.pop("bufferView")
+        item.pop("mimeType", None)
+        item["uri"] = ""
+        plan.append((item, start, length, mime))
+
+    # Empty URI placeholders make this exact without allocating any base64 strings.
+    metadata_size = len(json.dumps(model, separators=(",", ":")).encode()) + uri_bytes
+    if 28 + metadata_size + (-metadata_size % 4) + len(binary) > MAX_MODEL_BYTES:
+        raise ClayError("That sculpture is too large for this little showcase.")
+    encoded = {}
+    for item, start, length, mime in plan:
+        key = (start, length, mime)
+        if key not in encoded:
+            encoded[key] = f"data:{mime};base64," + base64.b64encode(binary[start:start + length]).decode("ascii")
+        item["uri"] = encoded[key]
     metadata = json.dumps(model, separators=(",", ":")).encode()
     metadata += b" " * (-len(metadata) % 4)
-    binary += b"\x00" * (-len(binary) % 4)
     total = 12 + 8 + len(metadata) + 8 + len(binary)
     if total > MAX_MODEL_BYTES:
         raise ClayError("That sculpture is too large for this little showcase.")
-    return struct.pack("<4sII", b"glTF", 2, total) + struct.pack("<II", len(metadata), 0x4E4F534A) + metadata + struct.pack("<II", len(binary), 0x004E4942) + binary
+    return b"".join((struct.pack("<4sII", b"glTF", 2, total),
+                     struct.pack("<II", len(metadata), 0x4E4F534A), metadata,
+                     struct.pack("<II", len(binary), 0x004E4942), binary))

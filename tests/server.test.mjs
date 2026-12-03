@@ -14,6 +14,17 @@ function response() {
 }
 function request(url, extra = {}) { return { url, method: "GET", headers: {}, ...extra }; }
 
+test("malformed request targets return 400 before routing without calling providers", async () => {
+  const handle = createPlacesHandler({ service: { search() { assert.fail("provider must not be called"); } } });
+  for (const target of ["//", "http://[", "//["]) {
+    const result = response();
+    assert.equal(await handle(request(target), result), true);
+    assert.equal(result.status, 400);
+    assert.equal(result.body.code, "invalid_request_target");
+    assert.equal(result.headers["Cache-Control"], "no-store");
+  }
+});
+
 test("API handles only its route and supplies JSON no-store results", async () => {
   let input;
   const handle = createPlacesHandler({ service: { async search(value) { input = value; return { places: [] }; } } });

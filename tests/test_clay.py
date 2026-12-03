@@ -6,6 +6,7 @@ import json
 import struct
 import tempfile
 import unittest
+import zlib
 from dataclasses import replace
 from pathlib import Path
 from unittest.mock import AsyncMock, patch
@@ -35,17 +36,65 @@ def glb(document, binary=b"abcd"):
             struct.pack("<II", len(binary), 0x004E4942) + binary)
 
 
+def png(width=1, height=1, padding=0):
+    def chunk(kind, value):
+        return struct.pack(">I", len(value)) + kind + value + struct.pack(">I", zlib.crc32(kind + value))
+    return (b"\x89PNG\r\n\x1a\n" + chunk(b"IHDR", struct.pack(">IIBBBBB", width, height, 8, 6, 0, 0, 0))
+            + (chunk(b"tEXt", b"Comment\x00" + b"x" * padding) if padding else b"")
+            + chunk(b"IDAT", zlib.compress(b"\x00\x01\x02\x03\xff")) + chunk(b"IEND", b""))
+
+
+def textured_glb(texture, count=1):
+    return glb({"asset": {"version": "2.0"}, "buffers": [{"byteLength": len(texture)}],
+                "bufferViews": [{"buffer": 0, "byteLength": len(texture)}],
+                "images": [{"bufferView": 0, "mimeType": "image/png"} for _ in range(count)]}, texture)
+
+
 class ModelTests(unittest.TestCase):
     def test_embedded_textures_are_preserved_without_external_fetches(self):
-        raw = glb({"asset": {"version": "2.0"}, "buffers": [{"byteLength": 4}],
-                   "bufferViews": [{"buffer": 0, "byteLength": 4}],
-                   "images": [{"bufferView": 0, "mimeType": "image/png"}]})
+        texture = png()
+        raw = textured_glb(texture)
         output = prepare_glb(raw)
         size = struct.unpack_from("<I", output, 12)[0]
         image = json.loads(output[20:20 + size])["images"][0]
-        self.assertEqual(base64.b64decode(image["uri"].split(",")[1]), b"abcd")
+        self.assertEqual(base64.b64decode(image["uri"].split(",")[1]), texture)
         self.assertNotIn("bufferView", image)
         self.assertEqual(struct.unpack_from("<I", output, 8)[0], len(output))
+
+    def test_expanded_output_budget_is_checked_before_encoding_textures(self):
+        # Each reference is small enough; their repeated serialized URIs are not.
+        raw = textured_glb(png(padding=1024 * 1024), count=16)
+        with patch("app.clay_providers.base64.b64encode", side_effect=AssertionError("encoded before budget check")) as encode:
+            with self.assertRaisesRegex(ClayError, "too large"):
+                prepare_glb(raw)
+            encode.assert_not_called()
+
+    def test_image_count_and_aggregate_pixels_are_bounded_before_encoding(self):
+        for raw in (textured_glb(png(), count=65), textured_glb(png(width=4096, height=4096), count=2)):
+            with self.subTest(bytes=len(raw)), patch("app.clay_providers.base64.b64encode") as encode:
+                with self.assertRaises(ClayError):
+                    prepare_glb(raw)
+                encode.assert_not_called()
+
+    def test_shared_texture_is_encoded_once_and_preserved_in_each_image(self):
+        with patch("app.clay_providers.base64.b64encode", wraps=base64.b64encode) as encode:
+            output = prepare_glb(textured_glb(png(), count=2))
+        self.assertEqual(encode.call_count, 1)
+        length = struct.unpack_from("<I", output, 12)[0]
+        images = json.loads(output[20:20 + length])["images"]
+        self.assertEqual(images[0]["uri"], images[1]["uri"])
+        self.assertEqual(base64.b64decode(images[0]["uri"].split(",")[1]), png())
+
+    def test_malformed_containers_and_image_references_fail_safely(self):
+        base = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 4}],
+                "bufferViews": [{"buffer": 0, "byteLength": 4}]}
+        cases = [glb([]), glb({**base, "images": [{"bufferView": -1, "mimeType": "image/png"}]}),
+                 glb({**base, "images": [{"bufferView": 0, "mimeType": "image/png"}]}),
+                 glb({**base, "images": [{"bufferView": 0, "mimeType": "image/png", "uri": "https://example.invalid/x"}]}),
+                 textured_glb(png())[:-4]]
+        for raw in cases:
+            with self.subTest(bytes=len(raw)), self.assertRaises(ClayError):
+                prepare_glb(raw)
 
     def test_external_textures_buffers_and_unsupported_compression_rejected(self):
         base = {"asset": {"version": "2.0"}, "buffers": [{"byteLength": 4}]}

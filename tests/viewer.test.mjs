@@ -3,6 +3,10 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
 import * as THREE from "../frontend/vendor/three/three.module.js";
+import { validateModelBytes } from "../frontend/lib/model-safety.js";
+import { exportSculptureGlb } from "../frontend/lib/sculpture.js";
+
+const validBytes = exportSculptureGlb(model(1, 1, 1));
 
 // Exercise the actual viewer transforms and lifecycle. Only WebGL drawing and
 // asynchronous parsing are replaced; geometry, camera and projections are real.
@@ -33,10 +37,12 @@ function harness() {
   button.getBoundingClientRect = () => ({ width: 400, height: 400 });
   button.classList = { add() {}, remove() {} };
   const source = fs.readFileSync(new URL("../frontend/lib/viewer.js", import.meta.url), "utf8")
+    .replace(/^import .*;\n/gm, "")
     .replace("export async function createClayViewer", "async function createClayViewer")
     .replace(/const \[THREE, \{ GLTFLoader \}\] = await Promise\.all\(\[[\s\S]*?\]\);/, "const THREE = injectedThree, GLTFLoader = injectedLoader;");
   const context = {
     injectedThree: { ...THREE, WebGLRenderer: Renderer }, injectedLoader: Loader,
+    validateModelBytes,
     window: { devicePixelRatio: 1 }, AbortController,
     ResizeObserver: class { observe() {} disconnect() {} },
     requestAnimationFrame: callback => { const id = nextFrame++; frames.set(id, callback); return id; },
@@ -44,11 +50,12 @@ function harness() {
   };
   const create = vm.runInNewContext(`${source}\ncreateClayViewer;`, context);
   return {
-    async start() { return create({ button, canvas: {}, poster: {}, bytes: new ArrayBuffer(0) }); },
+    async start(bytes = validBytes) { return create({ button, canvas: {}, poster: {}, bytes }); },
     finishNext(scene) { assert(pending.length, "a GLTF parse is pending"); pending.shift()(scene); },
     flush() { const ready = [...frames.values()]; frames.clear(); ready.forEach(callback => callback()); },
     get rendering() { return renderings.at(-1); },
     get rendererDisposals() { return renderDisposed; },
+    get parses() { return loads; },
     initial,
   };
 }
@@ -71,7 +78,7 @@ test("replacement footprints fit throughout a complete spin at the map viewing a
   const state = harness(), viewer = await state.start();
   state.flush();
   const park = model(2, 0.04, 2);
-  const replacement = viewer.replace(new ArrayBuffer(0));
+  const replacement = viewer.replace(validBytes);
   state.finishNext(park);
   await replacement;
   for (let step = 0; step < 32; step++) {
@@ -96,7 +103,7 @@ test("an aborted parse releases the new model and preserves the visible scene", 
   const originalDisposals = observeDisposal(state.initial);
   const next = model(2, 0.1, 2), nextDisposals = observeDisposal(next);
   const controller = new AbortController();
-  const replacement = viewer.replace(new ArrayBuffer(0), { signal: controller.signal });
+  const replacement = viewer.replace(validBytes, { signal: controller.signal });
   controller.abort();
   state.finishNext(next);
   await assert.rejects(replacement, { name: "AbortError" });
@@ -111,7 +118,7 @@ test("disposing while a replacement parses releases both models and the renderer
   const state = harness(), viewer = await state.start();
   const originalDisposals = observeDisposal(state.initial);
   const next = model(2, 0.1, 2), nextDisposals = observeDisposal(next);
-  const replacement = viewer.replace(new ArrayBuffer(0));
+  const replacement = viewer.replace(validBytes);
   viewer.dispose();
   state.finishNext(next);
   await assert.rejects(replacement, /Viewer closed/);
@@ -119,4 +126,15 @@ test("disposing while a replacement parses releases both models and the renderer
   assert.deepEqual(originalDisposals(), { geometry: 1, material: 1 });
   assert.deepEqual(nextDisposals(), { geometry: 1, material: 1 });
   assert.equal(state.rendererDisposals, 1);
+});
+
+test("invalid initial and replacement models never reach the loader", async () => {
+  const initial = harness();
+  await assert.rejects(initial.start(new ArrayBuffer(4)), /Unsupported or unsafe GLB/);
+  assert.equal(initial.parses, 0);
+  const replacement = harness(), viewer = await replacement.start();
+  await assert.rejects(viewer.replace(new Uint8Array([1, 2, 3, 4])), /Unsupported or unsafe GLB/);
+  assert.equal(replacement.parses, 1);
+  assert(replacement.initial.parent);
+  viewer.dispose();
 });

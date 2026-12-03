@@ -17,7 +17,7 @@ const handlePlaces = createPlacesHandler({ service: createPlaceService({
   overpassUrl: process.env.NEARBY3D_OVERPASS_URL || undefined,
 }) });
 
-const server = createServer(async (request, response) => {
+async function handleRequest(request, response) {
   response.setHeader("Permissions-Policy", "geolocation=(self), camera=(), microphone=()");
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
@@ -33,6 +33,17 @@ const server = createServer(async (request, response) => {
     response.setHeader("Content-Length", body.length);
     response.end(request.method === "HEAD" ? undefined : body);
   } catch (_) { response.writeHead(404); response.end("Not found"); }
+}
+
+// Node's HTTP EventEmitter does not observe rejected async listener promises.
+// Keep every request, including URL parsing and API dispatch, inside this boundary.
+const server = createServer((request, response) => {
+  handleRequest(request, response).catch(() => {
+    if (response.destroyed || response.writableEnded) return;
+    if (response.headersSent) { response.destroy(); return; }
+    response.writeHead(500, { "Content-Type": "text/plain; charset=utf-8", "Cache-Control": "no-store" });
+    response.end("Internal server error");
+  });
 });
 
-server.listen(port, host, () => console.log(`Nearby3D demo: http://${host}:${port}`));
+server.listen(port, host, () => console.log(`Nearby3D demo: http://${host}:${server.address().port}`));

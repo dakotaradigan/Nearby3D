@@ -2,15 +2,15 @@
 from contextlib import asynccontextmanager
 import os
 
-from fastapi import FastAPI, Request
-from fastapi.responses import JSONResponse, RedirectResponse
+from fastapi import FastAPI
+from fastapi.responses import RedirectResponse
 from fastapi.staticfiles import StaticFiles
 
 from app.clay_service import ClayService
 from app.config import ROOT, Settings, get_settings
 from app.logging_setup import configure_logging
 from app.routes.clay import router
-from app.security import RateLimiter
+from app.security import RateLimiter, RequestBodyLimitMiddleware
 
 
 def build_app(settings: Settings | None = None) -> FastAPI:
@@ -31,24 +31,7 @@ def build_app(settings: Settings | None = None) -> FastAPI:
     app.state.settings = settings
     app.state.clay = ClayService(settings)
     app.state.limiter = RateLimiter()
-
-    @app.middleware("http")
-    async def response_policy(request: Request, call_next):
-        # The demo never needs a request body larger than a location string.
-        if request.method == "POST":
-            if request.headers.get("sec-fetch-site") == "cross-site":
-                return JSONResponse({"detail": "Use this site's place form."}, status_code=403)
-            body = await request.body()
-            if len(body) > 4096:
-                return JSONResponse({"detail": "Request too large."}, status_code=413)
-        response = await call_next(request)
-        response.headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; font-src 'self'; connect-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'; form-action 'self'"
-        response.headers["X-Content-Type-Options"] = "nosniff"
-        response.headers["Referrer-Policy"] = "no-referrer"
-        response.headers["Permissions-Policy"] = "geolocation=(self), camera=(), microphone=()"
-        if request.url.path.startswith('/api/'):
-            response.headers["Cache-Control"] = "no-store"
-        return response
+    app.add_middleware(RequestBodyLimitMiddleware, max_bytes=4096, timeout_seconds=10)
 
     @app.get("/health")
     async def health():
