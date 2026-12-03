@@ -250,3 +250,59 @@ test("a state subscriber can stop before a location is delivered", () => {
   assert.deepEqual(s.cleared, [0]);
   tracker.dispose();
 });
+
+for (const cancelMethod of ["stop", "dispose"]) {
+  for (const requestMethod of ["locate", "start"]) {
+    test(`${cancelMethod} during requesting prevents ${requestMethod} from invoking browser location`, () => {
+      let tracker;
+      const s = setup({ onState(state) {
+        if (state.status === "requesting") tracker[cancelMethod]();
+      } });
+      tracker = s.tracker;
+      assert.equal(tracker[requestMethod](), false);
+      assert.equal(tracker.mode, "idle");
+      assert.equal(s.once.length, 0, "no one-shot request or permission prompt may start");
+      assert.equal(s.watches.length, 0, "no watcher may start after cancellation");
+      assert.equal(s.fixes.length, 0);
+      tracker.dispose();
+    });
+  }
+}
+
+test("a reentrant watch replaces a pending one-shot without the old request starting or clearing it", () => {
+  let tracker;
+  const s = setup({ onState(state) {
+    if (state.status === "requesting" && state.mode === "once") tracker.start();
+  } });
+  tracker = s.tracker;
+  assert.equal(tracker.locate(), false, "the superseded request did not start");
+  assert.equal(tracker.mode, "watch");
+  assert.equal(s.once.length, 0);
+  assert.equal(s.watches.length, 1);
+  assert.deepEqual(s.cleared, []);
+  s.watches[0].success(s.fix());
+  assert.equal(s.fixes.length, 1, "the newer watcher remains usable");
+  tracker.stop();
+  assert.deepEqual(s.cleared, [0], "the newer watch ID remains tracked for cleanup");
+  tracker.dispose();
+});
+
+test("stop and restart during requesting preserves only the newer watcher", () => {
+  let tracker, restarted = false;
+  const s = setup({ onState(state) {
+    if (state.status === "requesting" && !restarted) {
+      restarted = true;
+      tracker.stop();
+      tracker.start();
+    }
+  } });
+  tracker = s.tracker;
+  assert.equal(tracker.start(), false, "the original watch request was cancelled");
+  assert.equal(tracker.mode, "watch");
+  assert.equal(s.watches.length, 1);
+  assert.deepEqual(s.cleared, []);
+  s.watches[0].success(s.fix());
+  assert.equal(s.fixes.length, 1);
+  tracker.dispose();
+  assert.deepEqual(s.cleared, [0]);
+});

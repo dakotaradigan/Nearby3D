@@ -110,6 +110,9 @@ export function createLocationTracker({
     mode = nextMode;
     const token = revision;
     announce("requesting", "Allow location access in your browser to continue.");
+    // The subscriber may cancel, dispose, or start a newer request. Respect that
+    // decision before asking the browser for location or creating a watcher.
+    if (disposed || token !== revision || mode !== nextMode) return false;
     const options = { enableHighAccuracy: true, timeout, maximumAge };
     try {
       if (nextMode === "watch") {

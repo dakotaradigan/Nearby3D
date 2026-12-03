@@ -1,5 +1,6 @@
 import { createNearby3D, seattleModelUrl, seattlePreviewUrl } from "./index.js";
 import { createPlaceSculpture, exportSculptureGlb } from "./sculpture.js";
+import { readModelResponse } from "./model-safety.js";
 
 const emptyResults = () => ({ places: [], center: null, attribution: null });
 
@@ -71,8 +72,7 @@ export async function createNearbyExperience({
       sampleBytes = await environment.loadInitialModel(initialController.signal);
     } else {
       const response = await fetchImpl(seattleModelUrl, { signal: initialController.signal });
-      if (!response.ok) throw new Error("The initial 3D sample could not be loaded.");
-      sampleBytes = await response.arrayBuffer();
+      sampleBytes = await readModelResponse(response, { signal: initialController.signal });
     }
     initialController.signal.throwIfAborted();
     viewer = await createViewer({ container, model: sampleBytes, poster: seattlePreviewUrl, signal: initialController.signal });

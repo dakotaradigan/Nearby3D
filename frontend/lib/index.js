@@ -1,4 +1,5 @@
 import { createClayViewer } from "./viewer.js";
+import { readModelResponse } from "./model-safety.js";
 export { createLocationTracker } from "./location.js";
 
 export const seattleModelUrl = new URL("../clay/seattle.glb", import.meta.url).href;
@@ -41,11 +42,10 @@ export async function createNearby3D({
     let bytes;
     if (model instanceof ArrayBuffer) bytes = model;
     else if (ArrayBuffer.isView(model)) {
-      bytes = model.buffer.slice(model.byteOffset, model.byteOffset + model.byteLength);
+      bytes = model; // The validator enforces the cap before copying the view.
     } else {
       const response = await fetch(model, { signal });
-      if (!response.ok) throw new Error(`Nearby3D couldn't load the model (${response.status}).`);
-      bytes = await response.arrayBuffer();
+      bytes = await readModelResponse(response, { signal });
     }
     signal?.throwIfAborted();
     viewer = await createClayViewer({ button, canvas, poster: image, bytes, onViewChange });

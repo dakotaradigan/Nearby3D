@@ -4,7 +4,17 @@ import { PlaceError } from "./places.mjs";
 export function createPlacesHandler({ service }) {
   if (!service || typeof service.search !== "function") throw new TypeError("A place service is required.");
   return async function handlePlaces(request, response) {
-    const url = new URL(request.url, "http://localhost");
+    let url;
+    try { url = new URL(request.url, "http://localhost"); }
+    catch {
+      if (!response.destroyed) {
+        response.setHeader("Cache-Control", "no-store");
+        response.setHeader("Content-Type", "application/json; charset=utf-8");
+        response.writeHead(400);
+        response.end(JSON.stringify({ error: "Invalid request target.", code: "invalid_request_target" }));
+      }
+      return true;
+    }
     if (url.pathname !== "/api/places") return false;
     response.setHeader("Cache-Control", "no-store");
     response.setHeader("Content-Type", "application/json; charset=utf-8");
