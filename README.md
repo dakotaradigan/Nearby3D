@@ -12,7 +12,7 @@ Use the pieces together or on their own: make nearby places collectible in a gam
 npm install github:dakotaradigan/Nearby3D
 ```
 
-Install from GitHub; the package is not yet published on the npm registry. Browser examples use a bundler with asset URL support, such as Vite.
+Install from GitHub; the package is not yet published on the npm registry. Browser examples use a bundler with asset URL support, such as Vite. The package has no runtime dependencies: Three.js is included. TypeScript types are included for every entry point.
 
 ## Add a 3D viewer
 
@@ -50,6 +50,38 @@ Drag or use arrow keys to rotate. Use `await viewer.replace(glbBytes)` to update
 
 The builder accepts a place with a `name`, `kind` (`building`, `park`, or `water`), and GeoJSON `geometry`. The viewer accepts a model URL, ArrayBuffer, or typed array. Use your application's data flow and UI around these APIs; see [integration examples](docs/integration.md) and [location controls](docs/location.md).
 
+## Use device location
+
+`createLocationTracker` wraps the browser Geolocation API. Creating it never prompts. The browser asks for permission only when you call `locate()` or `start()`, so call them from a button click.
+
+```js
+import { createLocationTracker, getLocationPermission } from "nearby3d/location";
+
+// Check the permission state without prompting:
+// "granted" | "denied" | "prompt" | "unsupported" | "unknown"
+if ((await getLocationPermission()) === "denied") showSearchBox();
+
+const location = createLocationTracker({
+  maxAccuracy: 100,               // ignore readings worse than 100 m
+  fallback: { latitude: 47.6062, longitude: -122.3321, label: "Seattle" }, // optional
+  onLocation(position) {
+    // { latitude, longitude, accuracy, timestamp }
+    // position.fallback === true when this is your fallback, not the device.
+    if (position.fallback) showNotice(`Showing ${position.label}. Search for your area.`);
+    nearby.search(position);
+  },
+  onError({ code, message }) { statusLabel.textContent = message; },
+  onPermissionChange(state) { locateButton.hidden = state === "denied"; },
+});
+
+locateButton.onclick = () => location.locate(); // one reading
+followButton.onclick = () => location.start();  // foreground updates
+stopButton.onclick = () => location.stop();
+// location.dispose() on unmount.
+```
+
+When location is denied, unsupported, on plain HTTP, or times out, `onError` reports why. If you set `fallback`, the tracker then sends that position to `onLocation`, marked with `fallback: true` and the failure `reason`. Without `fallback`, nothing is sent; offer typed search instead. Location needs HTTPS or `localhost`. Tracking pauses when the page is hidden and never restarts by itself. See [location controls](docs/location.md) for all options.
+
 ## Connect place search
 
 Mount the [example place handler](docs/integration.md#mount-the-node-service) on your server, or implement `/api/places` using the documented response format. Then connect the browser experience:
@@ -71,6 +103,8 @@ await nearby.search("Kyoto, Japan");
 // nearby.current?.bytes contains the downloadable GLB.
 // nearby.dispose() when your component unmounts.
 ```
+
+The experience starts with the Seattle sample. Pass `initialModel` (a GLB URL or bytes), `initialPoster`, and `initialLabel` to start with your own model.
 
 ## Run the example app
 
@@ -117,4 +151,4 @@ npm pack --dry-run
 
 ## License
 
-Original code: `UNLICENSED`. Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under ODbL. Three.js and DM Sans retain their included licenses; see [asset notices](docs/assets.md).
+Original code: [MIT](LICENSE). Map data is © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), under ODbL; keep the attribution with displayed or shared map models. Three.js (MIT) and DM Sans (OFL) keep their included licenses; see [asset notices](docs/assets.md).

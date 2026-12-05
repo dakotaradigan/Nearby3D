@@ -23,4 +23,4 @@ These samples have no wooden display block. Their small clay terrain, trees, and
 - `frontend/vendor/three/`: Three.js 0.160.1 and GLTFLoader helpers, MIT. See the included `LICENSE` and `README.md`.
 - `frontend/fonts/dm-sans-*.ttf`: DM Sans, used by the demo. See `OFL-dm-sans.txt`. The reusable viewer inherits the host app's styling.
 
-The project's original-code license is being selected and remains `UNLICENSED`. Third-party licenses remain in force. Generated artwork and map sculptures are not represented as verified architectural scans.
+The project's original code is MIT licensed; see `LICENSE`. Third-party licenses remain in force. Generated artwork and map sculptures are not represented as verified architectural scans.

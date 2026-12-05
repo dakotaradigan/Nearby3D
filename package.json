@@ -3,25 +3,45 @@
   "version": "0.3.0",
   "description": "Playful place-inspired 3D objects for apps, social experiences, and games.",
   "type": "module",
-  "license": "UNLICENSED",
+  "license": "MIT",
   "repository": {
     "type": "git",
     "url": "https://github.com/dakotaradigan/Nearby3D.git"
   },
   "exports": {
-    ".": "./frontend/lib/index.js",
+    ".": {
+      "types": "./types/index.d.ts",
+      "default": "./frontend/lib/index.js"
+    },
     "./style.css": "./frontend/lib/style.css",
     "./assets/seattle.glb": "./frontend/clay/seattle.glb",
     "./assets/seattle.webp": "./frontend/clay/seattle.webp",
     "./assets/golden-gate.webp": "./frontend/clay/golden-gate.webp",
-    "./location": "./frontend/lib/location.js",
-    "./experience": "./frontend/lib/experience.js",
-    "./sculpture": "./frontend/lib/sculpture.js",
-    "./server": "./server/places.mjs",
-    "./server/handler": "./server/handler.mjs"
+    "./location": {
+      "types": "./types/location.d.ts",
+      "default": "./frontend/lib/location.js"
+    },
+    "./experience": {
+      "types": "./types/experience.d.ts",
+      "default": "./frontend/lib/experience.js"
+    },
+    "./sculpture": {
+      "types": "./types/sculpture.d.ts",
+      "default": "./frontend/lib/sculpture.js"
+    },
+    "./server": {
+      "types": "./types/server.d.ts",
+      "default": "./server/places.mjs"
+    },
+    "./server/handler": {
+      "types": "./types/handler.d.ts",
+      "default": "./server/handler.mjs"
+    },
+    "./package.json": "./package.json"
   },
   "files": [
     "frontend/lib/",
+    "types/",
     "frontend/vendor/three/",
     "server/",
     "frontend/clay/seattle.glb",
@@ -48,6 +68,15 @@
     "clay",
     "games",
     "social",
-    "threejs"
-  ]
+    "threejs",
+    "geolocation",
+    "location",
+    "maps",
+    "openstreetmap",
+    "glb"
+  ],
+  "types": "./types/index.d.ts",
+  "engines": {
+    "node": ">=18"
+  }
 }

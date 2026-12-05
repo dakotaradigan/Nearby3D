@@ -51,6 +51,8 @@ Provide the `#place` container, a status element, and your own choice/download U
 
 `search()` automatically builds the first usable result. `select(id)` builds another result from that search without another provider lookup. Both resolve to `{ place, bytes, attribution }` on success and `null` on operational failure; display errors from `onState`. New searches cancel older requests and stale results cannot replace the latest selection. `current` is `null` while pending or after failure, so disable downloads then. An optional `signal` cancels initialization and disposes the experience when aborted.
 
+Pass `initialModel` (GLB URL or bytes), `initialPoster`, and `initialLabel` to replace the Seattle sample that shows first and after `reset()`. Status messages use `initialLabel`.
+
 State statuses are `loading`, `idle`, `searching`, `building`, `ready`, and `error`. Add a blur/reveal class during pending states, as the included frontend does. The sculpture is real geometry; the transition is visual feedback.
 
 ## Mount the Node service

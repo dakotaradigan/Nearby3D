@@ -1,6 +1,6 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import { createLocationTracker } from "../frontend/lib/location.js";
+import { createLocationTracker, getLocationPermission, isLocationSupported } from "../frontend/lib/location.js";
 
 function setup(options = {}, overrides = {}) {
   let clock = 0;
@@ -305,4 +305,85 @@ test("stop and restart during requesting preserves only the newer watcher", () =
   assert.equal(s.fixes.length, 1);
   tracker.dispose();
   assert.deepEqual(s.cleared, [0]);
+});
+
+test("a fallback position is delivered, clearly marked, after a denied one-shot request", () => {
+  const s = setup({ fallback: { latitude: 40.7128, longitude: -74.006, label: "New York" } });
+  s.tracker.locate();
+  s.once[0].error({ code: 1 });
+  assert.equal(s.errors[0].code, 1);
+  assert.equal(s.fixes.length, 1);
+  assert.equal(s.fixes[0].fallback, true);
+  assert.equal(s.fixes[0].reason, 1);
+  assert.equal(s.fixes[0].accuracy, null);
+  assert.deepEqual([s.fixes[0].latitude, s.fixes[0].longitude, s.fixes[0].label], [40.7128, -74.006, "New York"]);
+  assert.equal(s.states.at(-1).status, "fallback");
+  s.tracker.dispose();
+});
+
+test("fallback also covers unsupported browsers but never fires after stop or dispose", () => {
+  const unsupported = setup({ fallback: { latitude: 1, longitude: 2 } }, { navigator: {} });
+  assert.equal(unsupported.tracker.locate(), false);
+  assert.equal(unsupported.fixes[0].fallback, true);
+  assert.equal(unsupported.fixes[0].reason, "unsupported");
+  const s = setup({ fallback: { latitude: 1, longitude: 2 } });
+  s.tracker.locate();
+  s.tracker.stop();
+  s.once[0].error({ code: 1 });
+  assert.equal(s.fixes.length, 0);
+  assert.throws(() => setup({ fallback: { latitude: 99, longitude: 0 } }), /fallback/);
+});
+
+test("without a fallback, failures still only report errors", () => {
+  const s = setup();
+  s.tracker.locate();
+  s.once[0].error({ code: 1 });
+  assert.equal(s.fixes.length, 0);
+});
+
+test("enableHighAccuracy can be turned off for faster, coarser readings", () => {
+  const s = setup({ enableHighAccuracy: false });
+  s.tracker.locate();
+  assert.equal(s.once[0].config.enableHighAccuracy, false);
+  assert.throws(() => setup({ enableHighAccuracy: "yes" }), /enableHighAccuracy/);
+});
+
+test("permission helpers never prompt and degrade where the Permissions API is missing", async () => {
+  const status = Object.assign(new EventTarget(), { state: "prompt" });
+  const permissions = { query: async ({ name }) => { assert.equal(name, "geolocation"); return status; } };
+  const s = setup({}, {});
+  s.environment.navigator.permissions = permissions;
+  assert.equal(await getLocationPermission(s.environment), "prompt");
+  assert.equal(await s.tracker.permission(), "prompt");
+  assert.equal(s.once.length + s.watches.length, 0, "reading permission must not request location");
+  assert.equal(await getLocationPermission({ navigator: { geolocation: s.environment.navigator.geolocation } }), "unknown");
+  assert.equal(await getLocationPermission({ navigator: {} }), "unsupported");
+  assert.equal(await getLocationPermission({ isSecureContext: false, navigator: s.environment.navigator }), "unsupported");
+  assert.equal(isLocationSupported(s.environment), true);
+  assert.equal(isLocationSupported({ navigator: {} }), false);
+  s.tracker.dispose();
+});
+
+test("onPermissionChange reports changes and a revoked permission stops an active watch", async () => {
+  const status = Object.assign(new EventTarget(), { state: "granted" });
+  const changes = [];
+  const s = setup({ onPermissionChange: state => changes.push(state) });
+  // setup() built the tracker before permissions existed; build another with them.
+  s.tracker.dispose();
+  s.environment.navigator.permissions = { query: async () => status };
+  const fixes = [], errors = [];
+  const tracker = createLocationTracker({ onPermissionChange: state => changes.push(state), onLocation: p => fixes.push(p), onError: e => errors.push(e) }, s.environment);
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(changes, ["granted"]);
+  tracker.start();
+  status.state = "denied";
+  status.dispatchEvent(new Event("change"));
+  assert.deepEqual(changes, ["granted", "denied"]);
+  assert.equal(tracker.mode, "idle");
+  assert.equal(errors.at(-1).code, 1);
+  assert.equal(s.cleared.length, 1);
+  tracker.dispose();
+  status.state = "granted";
+  status.dispatchEvent(new Event("change"));
+  assert.deepEqual(changes, ["granted", "denied"], "disposed trackers stop listening");
 });
