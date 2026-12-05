@@ -199,3 +199,31 @@ test("dispose aborts pending work, releases the viewer once and clears retained 
   assert.deepEqual(context.rendered, []);
   assert.equal(await context.experience.search("after dispose"), null);
 });
+
+test("an HTML or empty error page reports a readable message instead of a JSON syntax error", async () => {
+  const context = await setup({ fetch: async () => ({ ok: false, status: 502, json: async () => { throw new SyntaxError("Unexpected token <"); } }) });
+  assert.equal(await context.experience.search("Kyoto"), null);
+  assert.equal(context.states.at(-1).status, "error");
+  assert.match(context.states.at(-1).message, /place service is unavailable/);
+  const nullBody = await setup({ fetch: async () => response(null, 500) });
+  assert.equal(await nullBody.experience.search("Kyoto"), null);
+  assert.match(nullBody.states.at(-1).message, /place service is unavailable/);
+});
+
+test("a custom initial model replaces the Seattle sample and its wording", async () => {
+  const states = [];
+  let seen;
+  const viewer = { replace: async () => {}, setView() {}, dispose() {} };
+  const experience = await createNearbyExperience({
+    container: {},
+    fetch: async () => { throw new Error("must not fetch byte models"); },
+    initialModel: bytes(7),
+    initialLabel: "Campus model",
+    onState: state => states.push(state),
+  }, { createViewer: async options => { seen = options; return viewer; } });
+  assert.equal(marker(seen.model), 7);
+  assert.equal(seen.poster, undefined);
+  assert.match(states.at(-1).message, /^Campus model\./);
+  assert(!states.some(state => /Seattle/.test(state.message)));
+  experience.dispose();
+});

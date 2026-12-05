@@ -1,8 +1,45 @@
+const permissionStates = new Set(["granted", "denied", "prompt"]);
+
+/** True when this browser exposes the Geolocation API in a secure context. */
+export function isLocationSupported(environment = globalThis) {
+  const geo = environment.navigator?.geolocation;
+  return environment.isSecureContext !== false && typeof geo?.getCurrentPosition === "function";
+}
+
+/**
+ * Read the current location permission without prompting the visitor.
+ * Resolves to "granted", "denied", "prompt", "unsupported", or "unknown"
+ * (some browsers, such as older Safari, do not expose the Permissions API).
+ */
+export async function getLocationPermission(environment = globalThis) {
+  if (!isLocationSupported(environment)) return "unsupported";
+  try {
+    const status = await environment.navigator.permissions?.query?.({ name: "geolocation" });
+    return permissionStates.has(status?.state) ? status.state : "unknown";
+  } catch (_) {
+    return "unknown";
+  }
+}
+
+function validFallback(fallback) {
+  if (fallback == null) return null;
+  const { latitude, longitude } = fallback;
+  if (!Number.isFinite(latitude) || Math.abs(latitude) > 90 || !Number.isFinite(longitude) || Math.abs(longitude) > 180) {
+    throw new TypeError("fallback needs a finite latitude (-90 to 90) and longitude (-180 to 180).");
+  }
+  const result = { latitude, longitude };
+  if (typeof fallback.label === "string") result.label = fallback.label;
+  return Object.freeze(result);
+}
+
 /** Opt-in browser location. No network calls, storage, or provider keys. */
 export function createLocationTracker({
   onLocation = () => {},
   onState = () => {},
   onError = () => {},
+  onPermissionChange,
+  fallback,
+  enableHighAccuracy = true,
   minDistance = 20,
   minInterval = 15000,
   timeout = 15000,
@@ -15,6 +52,8 @@ export function createLocationTracker({
   if (maxAccuracy !== Infinity && (!Number.isFinite(maxAccuracy) || maxAccuracy < 0)) {
     throw new TypeError("maxAccuracy must be a nonnegative number or Infinity.");
   }
+  if (typeof enableHighAccuracy !== "boolean") throw new TypeError("enableHighAccuracy must be a boolean.");
+  const fallbackPosition = validFallback(fallback);
   const geo = environment.navigator?.geolocation;
   const doc = environment.document;
   const page = environment.window;
@@ -38,13 +77,25 @@ export function createLocationTracker({
     waitingForAccuracy = false;
   }
   function fail(code, message) {
+    const wasActive = mode !== "idle";
     cancel();
     announce("error", message);
     onError({ code, message });
+    // An explicit, app-supplied default position. It is always marked so the
+    // app can say "showing <label>" instead of implying the visitor is there.
+    if (fallbackPosition && !disposed && (wasActive || preflight)) {
+      announce("fallback", fallbackPosition.label ? `Showing ${fallbackPosition.label} instead.` : "Showing a default location instead.");
+      onLocation({ ...fallbackPosition, accuracy: null, timestamp: Date.now(), fallback: true, reason: code });
+    }
     return false;
   }
+  let preflight = false;
   function available() {
     if (disposed) return false;
+    preflight = true;
+    try { return checkAvailable(); } finally { preflight = false; }
+  }
+  function checkAvailable() {
     if (environment.isSecureContext === false) return fail("insecure", "Location needs HTTPS or localhost.");
     if (!geo?.getCurrentPosition || !geo?.watchPosition || !geo?.clearWatch) {
       return fail("unsupported", "This browser does not offer location services. Try the example instead.");
@@ -113,7 +164,7 @@ export function createLocationTracker({
     // The subscriber may cancel, dispose, or start a newer request. Respect that
     // decision before asking the browser for location or creating a watcher.
     if (disposed || token !== revision || mode !== nextMode) return false;
-    const options = { enableHighAccuracy: true, timeout, maximumAge };
+    const options = { enableHighAccuracy, timeout, maximumAge };
     try {
       if (nextMode === "watch") {
         const id = geo.watchPosition(raw => receive(raw, token), error => reject(error, token), options);
@@ -135,15 +186,40 @@ export function createLocationTracker({
   const onPageHide = () => stop("paused");
   doc?.addEventListener("visibilitychange", onVisibility);
   page?.addEventListener("pagehide", onPageHide);
+
+  // Optional live permission updates (for example, the visitor revokes access
+  // in site settings). Never prompts; silently skipped where unsupported.
+  let permissionStatus = null;
+  const onPermission = () => {
+    if (disposed || !permissionStatus) return;
+    if (permissionStatus.state === "denied" && mode !== "idle") {
+      fail(1, "Location permission was turned off. You can enable it in your browser settings or search for a place.");
+    }
+    onPermissionChange?.(permissionStatus.state);
+  };
+  if (onPermissionChange && isLocationSupported(environment)) {
+    Promise.resolve()
+      .then(() => environment.navigator.permissions?.query?.({ name: "geolocation" }))
+      .then(status => {
+        if (disposed || !status || !permissionStates.has(status.state)) return;
+        permissionStatus = status;
+        status.addEventListener?.("change", onPermission);
+        onPermissionChange(status.state);
+      })
+      .catch(() => {});
+  }
   return {
     locate: () => begin("once"),
     start: () => begin("watch"),
     stop: () => stop(),
+    permission: () => getLocationPermission(environment),
     get mode() { return mode; },
     dispose() {
       if (disposed) return;
       cancel();
       disposed = true;
+      permissionStatus?.removeEventListener?.("change", onPermission);
+      permissionStatus = null;
       doc?.removeEventListener("visibilitychange", onVisibility);
       page?.removeEventListener("pagehide", onPageHide);
     },

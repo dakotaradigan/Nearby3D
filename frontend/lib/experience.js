@@ -56,6 +56,9 @@ export async function createNearbyExperience({
   onResults,
   onPlace,
   signal,
+  initialModel = seattleModelUrl,
+  initialPoster = initialModel === seattleModelUrl ? seattlePreviewUrl : undefined,
+  initialLabel = initialModel === seattleModelUrl ? "Seattle sample" : "Starting model",
 } = {}, environment = {}) {
   const createViewer = environment.createViewer || createNearby3D;
   const build = environment.buildPlace || buildPlace;
@@ -63,19 +66,22 @@ export async function createNearbyExperience({
   const abortInitial = () => initialController.abort();
   signal?.addEventListener("abort", abortInitial, { once: true });
   if (signal?.aborted) initialController.abort();
-  onState?.({ status: "loading", message: "Loading the Seattle sample…" });
+  const idleMessage = `${initialLabel}. Enter a place or share your location to make another sculpture.`;
+  onState?.({ status: "loading", message: `Loading the ${initialLabel}…` });
   let sampleBytes;
   let viewer;
   try {
     initialController.signal.throwIfAborted();
     if (environment.loadInitialModel) {
       sampleBytes = await environment.loadInitialModel(initialController.signal);
+    } else if (initialModel instanceof ArrayBuffer || ArrayBuffer.isView(initialModel)) {
+      sampleBytes = initialModel;
     } else {
-      const response = await fetchImpl(seattleModelUrl, { signal: initialController.signal });
+      const response = await fetchImpl(initialModel, { signal: initialController.signal });
       sampleBytes = await readModelResponse(response, { signal: initialController.signal });
     }
     initialController.signal.throwIfAborted();
-    viewer = await createViewer({ container, model: sampleBytes, poster: seattlePreviewUrl, signal: initialController.signal });
+    viewer = await createViewer({ container, model: sampleBytes, poster: initialPoster, signal: initialController.signal });
     initialController.signal.throwIfAborted();
   } catch (error) {
     viewer?.dispose();
@@ -154,10 +160,14 @@ export async function createNearbyExperience({
         if (!isCurrent(request.token)) return null;
         const response = await fetchImpl(url, { signal: request.signal, headers: { Accept: "application/json" } });
         if (!isCurrent(request.token)) return null;
-        const data = await response.json();
+        // A proxy or misrouted endpoint can answer with HTML; report that
+        // plainly instead of surfacing a JSON syntax error to visitors.
+        const data = await response.json().catch(() => {
+          throw new Error(response.ok ? "The place service returned an invalid result." : "The place service is unavailable. Please try again.");
+        });
         if (!isCurrent(request.token)) return null;
-        if (!response.ok) throw new Error(typeof data.error === "string" ? data.error : data.error?.message || "The place service is unavailable. Please try again.");
-        if (!Array.isArray(data.places)) throw new Error("The place service returned an invalid result.");
+        if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : data?.error?.message || "The place service is unavailable. Please try again.");
+        if (!Array.isArray(data?.places)) throw new Error("The place service returned an invalid result.");
         const places = data.places.filter(place => place?.id && typeof place.name === "string" && place.geometry?.type === "Polygon" && Array.isArray(place.geometry.coordinates));
         if (!places.length) throw new Error("No usable building or park outline was found here. Try a nearby town, landmark, or park.");
         results = { ...data, places };
@@ -183,10 +193,10 @@ export async function createNearbyExperience({
       previous = null;
       clear();
       if (!isCurrent(request.token)) return null;
-      onState?.({ status: "loading", message: "Returning to the Seattle sample…" });
+      onState?.({ status: "loading", message: `Returning to the ${initialLabel}…` });
       try {
         if (!await replace(sampleBytes, request.token, request.signal)) return null;
-        onState?.({ status: "idle", message: "Seattle sample. Enter a place or share your location to make another sculpture." });
+        onState?.({ status: "idle", message: idleMessage });
         return true;
       } catch (error) { return fail(error, request.token); }
     },
@@ -208,6 +218,6 @@ export async function createNearbyExperience({
   const disposeOnAbort = () => experience.dispose();
   signal?.addEventListener("abort", disposeOnAbort, { once: true });
   if (signal?.aborted) experience.dispose();
-  else onState?.({ status: "idle", message: "Seattle sample. Enter a place or share your location to make another sculpture." });
+  else onState?.({ status: "idle", message: idleMessage });
   return experience;
 }

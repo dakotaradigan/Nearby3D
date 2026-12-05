@@ -61,6 +61,17 @@ Location requires HTTPS or localhost and browser permission. Plain HTTP on a pho
 
 Tracking stops when the page is hidden or navigated away, and never restarts automatically. This is foreground browser use, not background tracking with a locked phone. Stop/dispose clears watches and invalidates pending callbacks. Browser one-shot requests cannot themselves be canceled, but a late result is ignored. Disposal also removes lifecycle listeners.
 
+## Permission and fallback
+
+- `getLocationPermission()` resolves to `granted`, `denied`, `prompt`, `unsupported`, or `unknown`. It never prompts. `unknown` means the browser has no Permissions API (for example, older Safari); call `locate()` from a button and handle the result.
+- `isLocationSupported()` returns `false` when the browser has no Geolocation API or the page is not a secure context.
+- `tracker.permission()` is the same check, bound to the tracker's environment.
+- `onPermissionChange(state)` receives the current state and each change. If the visitor turns permission off while the tracker is active, the tracker stops and reports error code `1`.
+- `fallback: { latitude, longitude, label? }` is opt-in. After a failed request (denied, unsupported, insecure, hidden page, timeout, low accuracy), the tracker reports the error, emits a `fallback` state, and then calls `onLocation` with `{ latitude, longitude, label, accuracy: null, timestamp, fallback: true, reason }`. Tell the visitor that the result is a default place, not their position. Watch-mode timeouts and unavailable readings keep waiting and do not use the fallback.
+- `enableHighAccuracy` defaults to `true`. Set it to `false` for faster, coarser Wi-Fi or cell readings and lower battery use.
+
+Error codes: `1` denied, `2` unavailable, `3` timeout, `insecure`, `unsupported`, `hidden`, `invalid-position`, `low-accuracy`, and `blocked`.
+
 ## Where the data goes
 
 The tracker retains only the last accepted fix in memory for movement filtering and clears it on stop. The app sends coordinates to its own server for a nearby lookup. Overpass receives a surrounding map area rounded to a 0.01-degree grid, rather than raw device coordinates. Typed search text goes to Photon. Public map responses are cached in server memory for up to five minutes, with a bounded entry count; device coordinates and search text are not saved as a cache or route.
