@@ -45,13 +45,14 @@ async function setup() {
         places: [model(1), model(2)], attribution: { text: "OpenStreetMap contributors" }, center: { latitude: 0, longitude: 0 },
       }), { status: failLookup ? 503 : 200 });
     } }, {
-      loadInitialModel: async () => new ArrayBuffer(4),
-      createViewer: async () => ({
-        replace: async (bytes, { signal } = {}) => {
+      createViewer: async ({ model }) => {
+        const replace = async (bytes, { signal } = {}) => {
           signal?.throwIfAborted();
-          if (bytes.byteLength > 4) rendered.push(await new GLTFLoader().parseAsync(bytes, ""));
-        }, dispose() {},
-      }),
+          rendered.push(await new GLTFLoader().parseAsync(bytes, ""));
+        };
+        await replace(model);
+        return { replace, dispose() {} };
+      },
     }),
     save: (bytes, name) => gifts.push({ bytes, name }),
   });
@@ -64,7 +65,8 @@ async function setup() {
 
 test("the frontend search, candidate choice and gift use real SDK geometry rather than a static sample", async () => {
   const c = await setup();
-  assert.equal(c.requests.length + c.fixes.length + c.watchers.length, 0);
+  assert.equal(c.requests.length + c.fixes.length + c.watchers.length + c.rendered.length, 0);
+  assert.equal(c.nodes.get("model-stage").hidden, true, "nothing is shown before a place is picked");
   await c.search("Kyoto");
   assert.match(c.requests[0].url, /query=Kyoto/);
   assert.equal(c.nodes.get("place-name").textContent, "Local park 1");
@@ -78,7 +80,8 @@ test("the frontend search, candidate choice and gift use real SDK geometry rathe
   assert.equal(c.gifts[0].name, "Local park 2");
   assert.equal(new DataView(c.gifts[0].bytes).getUint32(0, true), 0x46546c67);
   c.nodes.get("stop-location").click(); await tick();
-  assert.equal(c.nodes.get("place-name").textContent, "Space Needle");
+  assert.equal(c.nodes.get("place-name").textContent, "Pick a place");
+  assert.equal(c.nodes.get("model-stage").hidden, true);
   assert.equal(c.nodes.get("place-list").children.length, 0);
   assert.equal(c.nodes.get("download-model").disabled, true);
   c.app.dispose();

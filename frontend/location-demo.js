@@ -18,7 +18,7 @@ export function mountLocationDemo({ document: doc = globalThis.document, window:
   const once = element("locate-once"), follow = element("follow-walk"), stop = element("stop-location");
   const status = element("location-status"), input = element("place-query"), search = element("search-place");
   const stage = element("model-stage"), modelStatus = element("model-status"), viewer = element("demo-viewer");
-  const fallback = element("demo-fallback"), name = element("place-name"), kind = element("model-kind");
+  const name = element("place-name"), kind = element("model-kind");
   const detail = element("model-detail"), source = element("place-source"), sourceLink = element("place-map");
   const download = element("download-model"), results = element("place-results"), list = element("place-list");
   const accuracy = element("accuracy-note");
@@ -33,12 +33,12 @@ export function mountLocationDemo({ document: doc = globalThis.document, window:
     for (const button of doc.querySelectorAll(".example-place")) button.disabled = !experience;
     stop.disabled = !active && trackingMode === "idle";
   }
-  function showSample() {
-    viewer.hidden = false;
-    name.textContent = "Space Needle";
-    kind.textContent = "Included clay sample";
-    detail.textContent = "Pick a place to make something new.";
-    modelStatus.textContent = "Drag or use arrow keys to explore.";
+  function showEmpty() {
+    stage.hidden = true;
+    name.textContent = "Pick a place";
+    kind.textContent = "Nothing built yet";
+    detail.textContent = "Its 3D model appears here.";
+    modelStatus.textContent = "";
   }
   function showResults({ places, label, warning }) {
     latestPlaces = places;
@@ -67,7 +67,6 @@ export function mountLocationDemo({ document: doc = globalThis.document, window:
     if (!snapshot) { sourceLink.removeAttribute("href"); return; }
     const { place } = snapshot;
     viewer.hidden = false;
-    fallback.hidden = true;
     name.textContent = place.name;
     kind.textContent = `Map sculpture · ${place.kind}`;
     modelStatus.textContent = "Yours to spin, download, and build with.";
@@ -130,10 +129,10 @@ export function mountLocationDemo({ document: doc = globalThis.document, window:
       stage.setAttribute("aria-busy", String(pending));
       if (state.status === "idle") {
         active = false;
-        showSample();
+        showEmpty();
       } else if (state.status === "searching" || state.status === "building") {
         active = true;
-        viewer.hidden = false;
+        stage.hidden = viewer.hidden = false;
         name.textContent = state.status === "searching" ? "Looking nearby…" : "Shaping your place…";
         kind.textContent = "Making something new";
         modelStatus.textContent = state.message;
@@ -142,8 +141,7 @@ export function mountLocationDemo({ document: doc = globalThis.document, window:
       } else if (state.status === "ready") {
         status.textContent = `${latestPlaces.length} mapped places found. Choose another to explore its shape.`;
       } else if (state.status === "error") {
-        viewer.hidden = true;
-        fallback.hidden = true;
+        stage.hidden = viewer.hidden = true;
         name.textContent = "No sculpture yet";
         kind.textContent = "Try another place";
         detail.textContent = "";
@@ -156,7 +154,6 @@ export function mountLocationDemo({ document: doc = globalThis.document, window:
   }).then(result => {
     if (closed) { result.dispose(); return null; }
     experience = result;
-    fallback.hidden = true;
     controls();
     return result;
   }).catch(() => {

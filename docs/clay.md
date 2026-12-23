@@ -154,5 +154,3 @@ Errors have a `code` and a `message` that you can show to people.
 ## Size and speed
 
 An app loads about 150 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. In tests on a cloud computer without a graphics card, a place took shape in 3 to 7 seconds and its soft light followed 5 to 25 seconds later. Phones are not measured yet.
-
-`nearby3d/clay` exports only the clay functions. Use it to keep the older sample files out of your build folder.

@@ -1,4 +1,4 @@
-import { createNearby3D, seattleModelUrl, seattlePreviewUrl } from "./index.js";
+import { createNearby3D } from "./index.js";
 import { createPlaceSculpture, exportSculptureGlb } from "./sculpture.js";
 import { readModelResponse } from "./model-safety.js";
 
@@ -56,24 +56,31 @@ export async function createNearbyExperience({
   onResults,
   onPlace,
   signal,
-  initialModel = seattleModelUrl,
-  initialPoster = initialModel === seattleModelUrl ? seattlePreviewUrl : undefined,
-  initialLabel = initialModel === seattleModelUrl ? "Seattle sample" : "Starting model",
+  initialModel,
+  initialPoster,
+  initialLabel = "Starting model",
 } = {}, environment = {}) {
   const createViewer = environment.createViewer || createNearby3D;
   const build = environment.buildPlace || buildPlace;
+  const loadInitial = environment.loadInitialModel;
+  const hasInitial = Boolean(loadInitial || initialModel);
+  if (!environment.createViewer && !container?.ownerDocument) throw new TypeError("Nearby3D needs a DOM container element.");
   const initialController = new AbortController();
   const abortInitial = () => initialController.abort();
   signal?.addEventListener("abort", abortInitial, { once: true });
   if (signal?.aborted) initialController.abort();
-  const idleMessage = `${initialLabel}. Enter a place or share your location to make another sculpture.`;
-  onState?.({ status: "loading", message: `Loading the ${initialLabel}…` });
+  const idleMessage = hasInitial
+    ? `${initialLabel}. Enter a place or share your location to make another sculpture.`
+    : "Enter a place or share your location to make a sculpture.";
+  if (hasInitial) onState?.({ status: "loading", message: `Loading the ${initialLabel}…` });
   let sampleBytes;
-  let viewer;
+  let viewer = null; // without an initial model it opens with the first place
   try {
     initialController.signal.throwIfAborted();
-    if (environment.loadInitialModel) {
-      sampleBytes = await environment.loadInitialModel(initialController.signal);
+    if (loadInitial) {
+      sampleBytes = await loadInitial(initialController.signal);
+    } else if (!hasInitial) {
+      sampleBytes = null;
     } else if (initialModel instanceof ArrayBuffer || ArrayBuffer.isView(initialModel)) {
       sampleBytes = initialModel;
     } else {
@@ -81,7 +88,7 @@ export async function createNearbyExperience({
       sampleBytes = await readModelResponse(response, { signal: initialController.signal });
     }
     initialController.signal.throwIfAborted();
-    viewer = await createViewer({ container, model: sampleBytes, poster: initialPoster, signal: initialController.signal });
+    if (sampleBytes) viewer = await createViewer({ container, model: sampleBytes, poster: initialPoster, signal: initialController.signal });
     initialController.signal.throwIfAborted();
   } catch (error) {
     viewer?.dispose();
@@ -123,7 +130,16 @@ export async function createNearbyExperience({
     // parse from swapping the visible scene after its request has been cancelled.
     rendering = rendering.catch(() => {}).then(async () => {
       if (!isCurrent(token)) return false;
-      await viewer.replace(bytes, { signal: requestSignal });
+      if (!bytes) {
+        viewer?.dispose();
+        viewer = null;
+      } else if (viewer) {
+        await viewer.replace(bytes, { signal: requestSignal });
+      } else {
+        const opened = await createViewer({ container, model: bytes, signal: requestSignal });
+        if (disposed) { opened.dispose(); return false; }
+        viewer = opened;
+      }
       return isCurrent(token);
     });
     return rendering;
@@ -193,7 +209,7 @@ export async function createNearbyExperience({
       previous = null;
       clear();
       if (!isCurrent(request.token)) return null;
-      onState?.({ status: "loading", message: `Returning to the ${initialLabel}…` });
+      if (hasInitial) onState?.({ status: "loading", message: `Returning to the ${initialLabel}…` });
       try {
         if (!await replace(sampleBytes, request.token, request.signal)) return null;
         onState?.({ status: "idle", message: idleMessage });
@@ -210,7 +226,7 @@ export async function createNearbyExperience({
       previous = null;
       results = emptyResults();
       sampleBytes = null;
-      viewer.dispose();
+      viewer?.dispose();
     },
     get current() { return current; },
     get results() { return results; },

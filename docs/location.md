@@ -8,7 +8,7 @@ To try it with place lookup and mesh generation, run `npm run dev` with Node 18+
 
 - **Use my location** requests one fix and builds a nearby mapped place.
 - **Follow my walk** requests foreground updates. After the first fix, a new lookup requires both 100 meters of movement and 60 seconds.
-- **Stop & clear** stops the watcher, cancels pending work, clears the current result, and restores the Seattle sample.
+- **Stop & clear** stops the watcher, cancels pending work, clears the current result, and empties the viewer.
 - Typed city, US ZIP, and public-place search works without location permission. Five-digit inputs are treated as US ZIP codes.
 
 The app holds off on place lookup when reported accuracy is worse than 100 meters. Walking mode waits for a more accurate reading; a one-shot request offers retry or typed search. A coarse first reading does not delay the first usable fix. Results include nearby choices, so a visitor can select the place they recognize. This threshold is a usability guard, not a claim that GPS can identify a shop or the direction someone is facing.

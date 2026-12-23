@@ -8,17 +8,14 @@
   const hint = document.getElementById("home-clay-hint");
   const orbit = document.getElementById("home-clay-orbit");
   const canvas = document.getElementById("home-clay-canvas");
-  const poster = document.getElementById("home-clay-art");
   const gift = document.getElementById("home-clay-gift");
   const download = document.getElementById("home-clay-download");
   const copyPrompt = document.getElementById("home-clay-copy-prompt");
   const promptText = document.getElementById("home-clay-prompt");
   const promptDetails = document.getElementById("home-clay-prompt-details");
   const giftStatus = document.getElementById("home-clay-gift-status");
-  const defaultPrompt = "Create a small, fully three-dimensional clay diorama of Seattle’s Space Needle. Preserve the slender tripod legs, saucer-shaped observation deck, dark window band and antenna. Add a few rounded evergreen trees, a little blue water, and a compact sandy island base. Use soft matte ivory clay, subtle fingerprints, gently imperfect handmade edges, muted greens and dusty turquoise. Keep the sculpture recognizable from all sides, with real geometric depth, no backdrop, no text, no frame and no animation. Produce a textured GLB with rough nonmetallic materials, suitable for a small interactive website keepsake. Make it feel like a little piece of home.\n\nThis is a reusable 3D art brief, not the recorded original generation request. The saved model was reconstructed from the Seattle clay reference image.";
-  let stylePrompt = defaultPrompt;
-  let currentLabel = "Seattle";
-  let generated = false;
+  let stylePrompt = "";
+  let currentLabel = "";
   const label = document.getElementById("home-clay-label");
   const stage = document.getElementById("home-clay-stage");
   const source = document.getElementById("home-clay-source");
@@ -26,10 +23,8 @@
   const submit = document.getElementById("home-clay-submit");
   let busy = false;
   let closed = false;
-  let defaultBytes = null;
   let available = false;
-  let unavailableMessage = "New hometown sculptures aren’t switched on yet. You can still explore Seattle.";
-  promptText.value = stylePrompt;
+  let unavailableMessage = "New sculptures aren’t switched on yet.";
   let viewer = null;
   let modelBytes = null;
   let saving = false;
@@ -37,18 +32,8 @@
   gift.addEventListener("toggle", () => { if (gift.open) place.open = false; });
   form.addEventListener("submit", async event => {
     event.preventDefault();
-    const query = field.value.trim().toLowerCase().replace(/[.,]/g, "").replace(/\s+/g, " ");
-    if (busy || !viewer) return;
-    if (["seattle", "seattle wa", "seattle washington", "space needle"].includes(query)) {
-      setBusy(true);
-      try {
-        if (generated) await showModel({ label: "Seattle", prompt: defaultPrompt }, defaultBytes);
-        else viewer.reset();
-        status.hidden = true;
-        place.open = false;
-      } catch (_) { say("Seattle couldn’t be loaded. Your previous sculpture is still here."); }
-      finally { setBusy(false); }
-    } else if (!available) {
+    if (busy) return;
+    if (!available) {
       say(unavailableMessage);
     } else {
       await generate(field.value.trim());
@@ -81,23 +66,40 @@
   function rememberJob(id) {
     try { if (id) sessionStorage.setItem("clay-job", id); else sessionStorage.removeItem("clay-job"); } catch (_) {}
   }
+  async function openViewer(bytes) {
+    const opened = await window.ClayViewer.create({
+      button: orbit, canvas, bytes,
+      onViewChange(view) {
+        if (window.openai?.setWidgetState) window.openai.setWidgetState({
+          modelContent: { place: currentLabel, showcase: "small rotatable clay model" },
+          privateContent: { clayView: view }
+        }).catch(() => {});
+      }
+    });
+    if (closed) { opened.dispose(); return; }
+    viewer = opened;
+    hint.textContent = "Drag to explore";
+    restoreView(window.openai?.widgetState);
+  }
   async function showModel(job, bytes) {
+    stage.hidden = false;
     stage.classList.add("is-revealing");
     try {
       await new Promise(resolve => setTimeout(resolve, 200));
-      await viewer.replace(bytes);
+      if (viewer) await viewer.replace(bytes);
+      else await openViewer(bytes);
       modelBytes = bytes;
-      generated = Boolean(job.place_id);
+      gift.hidden = false;
       currentLabel = job.label;
       stylePrompt = job.prompt;
-      label.textContent = generated ? currentLabel : "Space Needle · Seattle";
+      label.textContent = currentLabel;
       promptText.value = stylePrompt;
       giftIntro.textContent = `A little piece of ${currentLabel}, from Dakota.`;
       giftStatus.textContent = "";
       orbit.setAttribute("aria-label", `Explore ${currentLabel} in 3D. Drag or use arrow keys to rotate; Home resets the view.`);
       source.replaceChildren();
-      source.hidden = !generated;
-      if (generated) {
+      source.hidden = !job.place_id;
+      if (job.place_id) {
         const link = document.createElement("a");
         link.textContent = "Place found with Google Maps";
         link.href = `https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(currentLabel)}&query_place_id=${encodeURIComponent(job.place_id)}`;
@@ -112,6 +114,7 @@
         }
       }
     } finally {
+      stage.hidden = !viewer;
       requestAnimationFrame(() => stage.classList.remove("is-revealing"));
     }
   }
@@ -167,7 +170,7 @@
       const zip = window.ClayGift.makeZip([
         { name: "a-little-piece-of-home.glb", content: new Uint8Array(modelBytes) },
         { name: "style-prompt.txt", content: stylePrompt },
-        { name: "read-me.txt", content: `A little piece of ${currentLabel}, from Nearby3D.\n\nA real textured GLB and clay style prompt. Open the GLB in a compatible 3D viewer to explore every side.\n\n${generated ? "Generated with Meshy from the included subject prompt and a handmade-clay texture brief." : "The original clay reference was AI-generated for this concept; Meshy through Higgsfield reconstructed the 3D mesh, then it was optimized for the web."} The sculpture is an artistic interpretation, not an architectural survey.\n\nNearby3D — standalone prototype\n` }
+        { name: "read-me.txt", content: `A little piece of ${currentLabel}, from Nearby3D.\n\nA real textured GLB and clay style prompt. Open the GLB in a compatible 3D viewer to explore every side.\n\nGenerated with Meshy from the included subject prompt and a handmade-clay texture brief. The sculpture is an artistic interpretation, not an architectural survey.\n\nNearby3D — standalone prototype\n` }
       ]);
       const url = URL.createObjectURL(new Blob([zip], { type: "application/zip" }));
       const link = document.createElement("a");
@@ -185,13 +188,6 @@
       download.disabled = false;
     }
   });
-  // MODEL_BYTES_BEGIN
-  async function loadModelBytes() {
-    const response = await fetch("./clay/seattle.glb");
-    if (!response.ok) throw new Error("3D model unavailable");
-    return response.arrayBuffer();
-  }
-  // MODEL_BYTES_END
   function restoreView(state) {
     const view = state?.privateContent?.clayView;
     if (view && viewer) viewer.setView(view.yaw, view.elevation, false);
@@ -199,33 +195,14 @@
   window.addEventListener("openai:set_globals", event => restoreView(event.detail?.globals?.widgetState));
   async function start() {
     try {
-      modelBytes = await loadModelBytes();
-      defaultBytes = modelBytes;
-      gift.hidden = false;
-      viewer = await window.ClayViewer.create({
-        button: orbit, canvas, poster, bytes: modelBytes,
-        onViewChange(view) {
-          if (window.openai?.setWidgetState) window.openai.setWidgetState({
-            modelContent: { place: currentLabel, showcase: "small rotatable clay model" },
-            privateContent: { clayView: view }
-          }).catch(() => {});
-        }
-      });
-      hint.textContent = "Drag to explore";
-      restoreView(window.openai?.widgetState);
-      try {
-        const capabilities = await api("/api/clay/capabilities");
-        available = capabilities.generation_available;
-        unavailableMessage = capabilities.message || unavailableMessage;
-        let resumeId;
-        try { resumeId = sessionStorage.getItem("clay-job"); } catch (_) {}
-        if (available && /^[a-f0-9]{32}$/.test(resumeId || "")) generate("", resumeId);
-      } catch (_) { /* The default model remains usable if generation is offline. */ }
-    } catch (_) {
-      hint.textContent = "3D view unavailable";
-      orbit.hidden = true;
-      poster.hidden = false;
-    }
+      const capabilities = await api("/api/clay/capabilities");
+      available = capabilities.generation_available;
+      unavailableMessage = capabilities.message || unavailableMessage;
+      let resumeId;
+      try { resumeId = sessionStorage.getItem("clay-job"); } catch (_) {}
+      if (available && /^[a-f0-9]{32}$/.test(resumeId || "")) generate("", resumeId);
+    } catch (_) { /* The page then says that new sculptures are not switched on. */ }
+    if (!available) say(unavailableMessage);
   }
   window.addEventListener("pagehide", event => { if (!event.persisted) { closed = true; viewer?.dispose(); } }, { once: true });
   start();
