@@ -8,14 +8,14 @@ Nearby3D is a JavaScript package that puts small 3D places in your app. Drop a l
 
 **These pictures show where Nearby3D is going. The package does not make this look yet.** They are stills of 3D models from a prototype outside this repository.
 
-<p align="center">
-  <img src="docs/images/space-needle.webp" alt="Clay Space Needle on a round green base with small trees and people" width="49%">
-  <img src="docs/images/pike-place-market.webp" alt="Clay Pike Place Market with a green roof, a red sign, a clock, and striped awnings" width="49%">
-  <img src="docs/images/smith-tower.webp" alt="Clay Smith Tower with rows of windows and a green pyramid roof" width="49%">
-  <img src="docs/images/dicks-drive-in.webp" alt="Clay Dick's Drive-In with a large burger on its white and orange roof" width="49%">
-  <img src="docs/images/helsinki-cathedral.webp" alt="Clay Helsinki Cathedral with pale green domes and white columns" width="32%">
-  <img src="docs/images/annankatu-24.webp" alt="Clay yellow corner apartment block with a green roof, Annankatu 24 in Helsinki" width="32%">
-  <img src="docs/images/helsingin-pystygrilli.webp" alt="Clay yellow snack stand with a hot dog on the roof, Helsingin Pystygrilli in Helsinki" width="32%">
+<p>
+  <img src="docs/images/space-needle.webp" alt="Clay Space Needle on a round green base with small trees and people" width="50%" align="top"
+  ><img src="docs/images/pike-place-market.webp" alt="Clay Pike Place Market with a green roof, a red sign, a clock, and striped awnings" width="50%" align="top"
+  ><img src="docs/images/smith-tower.webp" alt="Clay Smith Tower with rows of windows and a green pyramid roof" width="50%" align="top"
+  ><img src="docs/images/dicks-drive-in.webp" alt="Clay Dick's Drive-In with a large burger on its white and orange roof" width="50%" align="top"
+  ><img src="docs/images/helsinki-cathedral.webp" alt="Clay Helsinki Cathedral with pale green domes and white columns" width="33.33%" align="top"
+  ><img src="docs/images/annankatu-24.webp" alt="Clay yellow corner apartment block with a green roof, Annankatu 24 in Helsinki" width="33.33%" align="top"
+  ><img src="docs/images/helsingin-pystygrilli.webp" alt="Clay yellow snack stand with a hot dog on the roof, Helsingin Pystygrilli in Helsinki" width="33.33%" align="top">
 </p>
 
 Four places in Seattle and three in Helsinki. The building outlines come from maps. Proportions are exaggerated, and many details are estimated or shaped by hand. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL) and City of Seattle. See [asset provenance](docs/assets.md#next-look-pictures).
