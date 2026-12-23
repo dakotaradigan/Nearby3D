@@ -4,6 +4,7 @@ import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { join, shade, soften } from './pack.js';
 import { closest, gather } from './place.js';
+import { draw } from './street.js';
 import { newest, overture } from './tiles.js';
 
 const MAP_CREDIT = [
@@ -88,7 +89,7 @@ export const find = (where) =>
   });
 
 /** Map data for one building and its surroundings. This is all the maker needs, so an app can keep it and mold the place again without the map. */
-const collect = (where) =>
+export const collect = (where) =>
   onMap(async () => {
     const { map, lat, lon, list } = await lookup(where),
       hit = where.building ? list.find((b) => b.id === where.building) : list[0];
@@ -100,6 +101,9 @@ const collect = (where) =>
     const place = await gather(map, lat, lon, hit, { seenFrom: hit.distance < 1 ? null : [0, 0] });
     return { ...place, name: hit.name || place.street || '', credit: MAP_CREDIT };
   });
+
+/** One tile of the street map, ready to draw. */
+export const street = ({ x, y, z, tiles }) => onMap(async () => draw(await source(tiles), x, y, z));
 
 /** Words for the base. A long name becomes small letters, so stop at a whole word. */
 export function short(t = '') {
@@ -113,6 +117,17 @@ export function short(t = '') {
 }
 const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : undefined);
 
+/** More floors repeat the top row of windows, fewer floors drop rows from the top. */
+const rows = (front, floors) => Array.from({ length: Math.min(60, Math.max(1, Math.round(floors) || 1)) }, (_, i) => front[Math.min(i, front.length - 1)]);
+/**
+ * Does a building that the map draws in parts keep them? Colors alone never change a shape.
+ * A tower, or a building in many parts, always keeps its shape, because a look describes houses and blocks.
+ */
+const keepsShape = ({ parts, tags }, look) =>
+  parts.length > 7 ||
+  Math.max(...[tags, ...parts.map((p) => p.tags)].map((t) => parseFloat(t.height) || 0)) > 45 ||
+  Object.entries(look).every(([k, v]) => k === 'door' || k === 'trim' || (/^(wall|roof)$/.test(k) && Object.keys(v || {}).every((c) => c === 'color')));
+
 /**
  * Mold one place. `onShape` gets the clay as soon as it stands. The promise resolves a little later with its soft light.
  * @param light (mesh, paper, rays) -> results for `soften`. A worker hands in its own, which shares the work.
@@ -120,16 +135,17 @@ const hex = (c) => (/^#[0-9a-f]{6}$/i.test(c || '') ? c.toLowerCase() : undefine
 export async function mold(order, onShape = () => {}, light = (mesh, paper, rays) => [shade(mesh, paper, { rays })]) {
   const place = order.place || (await collect(order));
   if (!Array.isArray(place.target?.[0]?.[0]) || !(place.radius > 0)) throw fault('place', 'This place has no building outline.');
-  const card = order.look ? clean({ from: 'person', ...order.look }) : null,
+  const own = order.look && typeof order.look === 'object' ? order.look : null,
     guess = fromMap(place),
+    // what is not in `look` stays as the map has it
+    look = own ? clean({ ...merge(guess, own, own.floors && !own.front && { front: rows(guess.front, own.floors) }), from: 'person' }) : guess,
     // a landmark that the map draws piece by piece needs no guess: the maker builds its parts as they are
-    asMapped = !card && (place.crafted || place.parts.length > 1),
-    look = asMapped ? null : merge(guess, card || {}),
-    picked = backdrop(look || guess, place.id),
+    asMapped = !!(place.crafted || place.parts.length > 1) && (!own || keepsShape(place, own)),
+    picked = backdrop(look, place.id),
     paper = hex(order.paper) || hex(place.paper) || picked.paper,
     base = hex(order.base) || hex(place.base) || picked.slab,
     name = short(order.name ?? place.name ?? place.tags.name ?? '');
-  const made = build(place, { name, font: bagel(), slab: base, look }),
+  const made = build(place, { name, font: bagel(), slab: base, look: asMapped ? null : look, paint: asMapped ? own : null }),
     mesh = await join(made).catch((e) => {
       if (/WebAssembly/.test(e.message))
         throw fault('blocked', "The page's security policy blocks WebAssembly. Add 'wasm-unsafe-eval' to its script-src.");
@@ -140,6 +156,8 @@ export async function mold(order, onShape = () => {}, light = (mesh, paper, rays
       paper,
       base,
       place,
+      look,
+      mapped: asMapped,
       credit: place.credit || MAP_CREDIT,
       facts: { fromMap: made.real, guessed: made.guess, byHand: made.hand },
     };

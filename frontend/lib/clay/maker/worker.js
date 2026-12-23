@@ -1,5 +1,7 @@
 // Runs the maker away from the page, so the page stays smooth. Built into one string (see scripts/build-clay.mjs).
-import { find, mold, shade } from './engine.js';
+import { collect, find, mold, shade, street } from './engine.js';
+
+const MAP = { find, collect, street };
 
 // Two more copies of this worker share the light. If a browser refuses them, this worker does all of it.
 let helpers;
@@ -33,10 +35,11 @@ async function light(mesh, paper, rays) {
 
 const dropped = new Set();
 let line = Promise.resolve();
-async function run({ id, find: where, mold: order }) {
+async function run({ id, mold: order, ...map }) {
   if (dropped.delete(id)) return;
   try {
-    if (where) postMessage({ id, done: await find(where) });
+    const [job] = Object.keys(map);
+    if (job) postMessage({ id, done: await MAP[job](map[job]) });
     else {
       const made = await mold(order, (shape) => postMessage({ id, shape }), light);
       postMessage({ id, done: made.light }, [made.light.buffer]);
@@ -51,6 +54,7 @@ onmessage = ({ data }) => {
       r = shade(mesh, paper, part);
     postMessage({ shaded: r }, [r.light.buffer, r.flag.buffer]);
   } else if (data.drop) dropped.add(data.drop);
-  else line = line.then(() => run(data));
+  else if (data.mold) line = line.then(() => run(data));
+  else run(data);
 };
 postMessage({ up: true });

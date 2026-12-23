@@ -51,6 +51,23 @@ createClayPlace({ container: "#place", latitude: 48.8583, longitude: 2.2945 });
 
 <sub>Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [Overture Maps](https://overturemaps.org/).</sub>
 
+## Let people find their building
+
+`createClayMap` is a map of the whole world in clay colors. People zoom from the globe to their street, or type a town, and tap a building:
+
+```js
+import { createClayMap } from "nearby3d";
+
+createClayMap({
+  container: "#map",
+  onState: ({ position, chosen }) => {
+    if (chosen) showBuildButton({ ...position, building: chosen.id }); // your button calls clay.show() with this
+  },
+});
+```
+
+See the [guide](docs/clay.md#ask-where-are-you) for all functions.
+
 ## How it works
 
 1. **The map gives the shape.** Nearby3D reads [Overture Maps](https://overturemaps.org/), an open map of the world. The map has the outline of the building and the streets around it, and often its height.
@@ -94,7 +111,7 @@ cd Nearby3D
 npm run dev
 ```
 
-Open `http://127.0.0.1:8090`. Pick a place, or tap **Mold the building near me**.
+Open `http://127.0.0.1:8090`. Tap **Make my building**, and find your street on the map.
 
 ## Guides
 

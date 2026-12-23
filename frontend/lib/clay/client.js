@@ -1,7 +1,8 @@
-// Talks to the maker. In a browser it runs in one shared worker, which stops when it has had nothing to do for a while.
-let desk = null;
+// Talks to the maker. In a browser it runs in workers, which stop when they have had nothing to do for a while.
+// One molds and one reads the map, so the map still answers while the clay is being worked.
+const desks = {};
 
-function open(code) {
+function open(code, desk) {
   const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })),
     worker = new Worker(url),
     jobs = new Map();
@@ -11,7 +12,7 @@ function open(code) {
   const close = () => {
     worker.terminate();
     URL.revokeObjectURL(url);
-    if (running) desk = null; // a worker that never started stays marked, so nobody tries it again
+    if (running) desks[desk] = null; // a worker that never started stays marked, so nobody tries it again
   };
   const rest = () => {
     clearTimeout(idle);
@@ -60,20 +61,21 @@ function open(code) {
 
 /** Without a worker (in Node, or on a page whose security policy forbids `blob:` workers) the maker runs right here. */
 const here = {
-  async ask({ find, mold }, signal, onShape = () => {}) {
-    const maker = await import('./built/maker.js');
+  async ask(request, signal, onShape = () => {}) {
+    const maker = await import('./built/maker.js'),
+      [job] = Object.keys(request);
     signal?.throwIfAborted();
-    const result = find ? await maker.find(find) : await maker.mold(mold, (shape) => signal?.aborted || onShape(shape));
+    const result = await maker[job](request[job], (shape) => signal?.aborted || onShape(shape));
     signal?.throwIfAborted();
-    return mold ? result.light : result;
+    return job === 'mold' ? result.light : result;
   },
 };
 
-async function maker() {
+async function maker(desk) {
   if (typeof Worker !== 'function' || typeof document === 'undefined') return here;
-  desk ||= import('./built/worker.js').then(({ default: code }) => {
+  desks[desk] ||= import('./built/worker.js').then(({ default: code }) => {
     try {
-      const it = open(code);
+      const it = open(code, desk);
       return it.up.then(
         () => it,
         () => here,
@@ -82,13 +84,16 @@ async function maker() {
       return here;
     }
   });
-  return desk;
+  return desks[desk];
 }
 
-/** @returns a promise of the result. For a mold it is the soft light, and `onShape` gets the clay before that. */
+/** The maker runs in a worker that has no address of its own, so a path must become a full address first. */
+export const address = (tiles) => tiles && (typeof document === 'undefined' ? String(tiles) : new URL(tiles, document.baseURI).href);
+
+/** @param request { mold }, { find }, { collect } or { street }. @returns a promise of the result. For a mold it is the soft light, and `onShape` gets the clay before that. */
 export async function ask(request, signal, onShape) {
   signal?.throwIfAborted();
-  const m = await maker();
+  const m = await maker(request.mold ? 'clay' : 'map');
   signal?.throwIfAborted();
   return m.ask(request, signal, onShape);
 }

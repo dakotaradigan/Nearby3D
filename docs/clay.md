@@ -39,6 +39,38 @@ await clay.show({ ...position, building: buildings[0].id });
 
 Ask for the location only after the person taps a button. [`createLocationTracker`](location.md) does this for you.
 
+## Ask "Where are you?"
+
+`createClayMap` puts a map of the whole world on the page, in the same clay colors. People zoom from the globe down to one street and tap a building. It works everywhere, needs no key, and also helps people who do not share their location.
+
+```js
+import { createClayMap, findTowns } from "nearby3d";
+
+const map = await createClayMap({
+  container: "#map",
+  onState({ status, message, position, buildings, chosen }) {
+    line.textContent = message;
+    makeButton.disabled = status !== "found";
+    makeButton.onclick = () => clay.show({ ...position, building: chosen.id });
+  },
+});
+
+map.stand({ latitude, longitude, accuracy });            // from the browser's location
+const [town] = await findTowns("Milwaukee");              // or from a name that a person types
+map.go({ ...town, across: 1600 });
+```
+
+| Function | Use it to |
+| --- | --- |
+| `stand(position)` | Fly to the person, and show the closest buildings, up to three. A tap on the map does the same. |
+| `choose(id)`, `clear()` | Pick one of these buildings, or take them away. |
+| `go({ latitude, longitude, across })`, `goHome()` | Fly to a place, or out to the whole world. `across` is in meters. |
+| `zoom(2)`, `setMargin(margin)`, `dispose()` | Zoom in, keep room for your own buttons, and remove the map. |
+
+The options are `container`, `latitude`, `longitude`, `across`, `margin`, `label`, `credit`, `tiles`, `onState`, and `signal`. `status` is `looking`, `found`, `empty`, or `error`. Arrow keys, plus, minus, and Enter also work on the map.
+
+`findTowns(text, { limit })` knows 13,555 towns with 30,000 people or more. The list is part of the package, so the text goes to no server.
+
 ## Options
 
 | Option | Default | Use it to |
@@ -49,6 +81,7 @@ Ask for the location only after the person taps a button. [`createLocationTracke
 | `animate` | `true` | `false` shows the place at once. People who ask their device for less motion always get this. |
 | `zoom` | `false` | `true` gives the clay every gesture, for a full-screen view. By default the page still scrolls over it, and people zoom with a pinch or Ctrl and the wheel. |
 | `label` | "A clay model of …" | Set the text for screen readers. |
+| `margin` | None | Keep room for words and buttons that lie over the clay: `{ top, right, bottom, left }` in pixels. Change it later with `clay.setMargin()`. |
 | `credit` | `true` | `false` hides the map credit. Then show `clay.current.credit` near the model yourself. |
 | `accuracy`, `heading` | 10 m, none | Improve the choice of building. `heading` is a compass direction in degrees. |
 | `tiles` | Overture Maps | Read the map from your own copy. See [below](#map-data). |
@@ -111,7 +144,15 @@ createClayPlace({
 });
 ```
 
-`roof.form` is `flat`, `gable`, `hip`, `pyramid`, `gambrel`, `mansard`, `shed`, `butterfly`, or `dome`. Unknown values are ignored. `look` is for buildings from the map. It replaces the hand-made shapes of a ready-made place.
+To let a person correct the building on the page, show the same place again. Only the building changes:
+
+```js
+await clay.show({ place: clay.current.place, look: { wall: { color: "#a8402f" } } });
+```
+
+`clay.current.look` is the look that was molded. Colors alone never change a shape that the map draws in detail. Large and tall buildings that are drawn in detail always keep that shape. `clay.current.mapped` tells you when the shape comes from the map, so you can offer colors only.
+
+`roof.form` is `flat`, `gable`, `hip`, `pyramid`, `gambrel`, `mansard`, `shed`, `butterfly`, or `dome`. Unknown values are ignored. `look` is for buildings from the map. More than colors replaces the hand-made shapes of a ready-made place.
 
 ## What is real and what is guessed
 
@@ -121,7 +162,7 @@ Outlines, streets, water, and most trees come from the map. Heights do too, wher
 
 Places come from [Overture Maps](https://overturemaps.org/), which includes OpenStreetMap. The browser downloads map tiles that each cover 1 to 5 km directly from Overture's public storage. The exact position stays on the device, but the storage host sees the IP address and which tiles were read.
 
-**Keep the credit.** The data is under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `createClayPlace` shows "© OpenStreetMap contributors, Overture Maps" in a corner. Pictures from `toImage()` do not contain the credit, so put it next to them. The GLB stores it.
+**Keep the credit.** The data is under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `createClayPlace` shows "© OpenStreetMap contributors, Overture Maps" in a corner. Pictures from `toImage()` do not contain the credit, so put it next to them. The GLB stores it. `createClayMap` also credits [GeoNames](https://www.geonames.org/) for the towns.
 
 Overture's storage is free and has no uptime promise. For a busy app, copy `buildings.pmtiles`, `transportation.pmtiles`, `base.pmtiles`, and `places.pmtiles` from one [release](https://docs.overturemaps.org/) to storage of your own that allows range requests and CORS. Then pass `tiles: "https://your.example/folder"`.
 
@@ -153,4 +194,4 @@ Errors have a `code` and a `message` that you can show to people.
 
 ## Size and speed
 
-An app loads about 150 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. In tests on a cloud computer without a graphics card, a place took shape in 3 to 7 seconds and its soft light followed 5 to 25 seconds later. Phones are not measured yet.
+An app loads about 150 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. The map adds about 220 KB (gzipped) for the coasts and the towns, only when it opens. In tests on a cloud computer without a graphics card, a place took shape in 3 to 7 seconds and its soft light followed 5 to 25 seconds later. Phones are not measured yet.

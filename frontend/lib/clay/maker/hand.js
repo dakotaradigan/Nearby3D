@@ -357,7 +357,7 @@ export const HAND = {
       RED,
       { stage: 8, order: 9, gloss: 0.5 },
     );
-    real.splice(0, real.length, ...real.filter((t) => /tree|Streets|neighbour|year/i.test(t)));
+    real.splice(0, real.length, ...real.filter((t) => /tree|Streets|neighbor|year/i.test(t)));
     real.unshift('The ground-floor ring, 166 ft wide', 'The halo, 138 ft wide', 'The roof, 102 ft wide, and its 34 ft cap');
     const keep = guess.filter((t) => /Proportions/.test(t));
     guess.splice(0, guess.length, ...keep, 'The doors, windows and lawns');
@@ -365,7 +365,7 @@ export const HAND = {
       'The curved legs, the core and the lifts',
       'The saucer, the deck and the spire',
       'Heights, from published facts: legs meet at 373 ft, deck at 520 ft, top at 605 ft',
-      'The 1962 colours: Galaxy Gold, Re-entry Red, Orbital Olive, Astronaut White',
+      'The 1962 colors: Galaxy Gold, Re-entry Red, Orbital Olive, Astronaut White',
     ];
   },
   // the big red letters and the clock at the end of Pike Street

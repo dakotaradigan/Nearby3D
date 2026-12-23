@@ -59,6 +59,18 @@ export interface ClayPlace {
   facts: { fromMap: string[]; guessed: string[]; byHand: string[] };
   paper: string;
   base: string;
+  /** The look that was molded: the map, your corrections, and guesses for the rest. */
+  look: ClayLook;
+  /** True when the map draws the building in detail. Its shape then comes from the map, and `look` changes only its colors. */
+  mapped: boolean;
+}
+
+/** Pixels to keep free on each side for words and buttons that lie over the view. */
+export interface ClayMargin {
+  top?: number;
+  right?: number;
+  bottom?: number;
+  left?: number;
 }
 
 export interface ClayState {
@@ -86,6 +98,7 @@ export type ClayPlaceOptions = ClaySource & {
   zoom?: boolean;
   /** `false` hides the map credit. Show `current.credit` near the clay yourself. */
   credit?: boolean;
+  margin?: ClayMargin;
   onState?(state: ClayState): void;
   /** Aborting removes the clay place. */
   signal?: AbortSignal;
@@ -94,10 +107,14 @@ export type ClayPlaceOptions = ClaySource & {
 export interface ClayView {
   readonly element: HTMLElement;
   readonly current: ClayPlace | null;
-  /** Swap in another place. Rejects with an `AbortError` when a newer place comes first. */
+  /**
+   * Swap in another place. Rejects with an `AbortError` when a newer place comes first.
+   * With `place: view.current.place` and another `look` or `name`, only the building is worked again.
+   */
   show(source: ClaySource & { label?: string }): Promise<ClayPlace>;
   /** Turn the model, in radians. */
   turn(yaw: number, pitch?: number): void;
+  setMargin(margin: ClayMargin): void;
   toImage(options?: { width?: number; height?: number; type?: "image/png" | "image/jpeg" | "image/webp"; quality?: number }): Promise<Blob>;
   toGLB(): Promise<ArrayBuffer>;
   dispose(): void;
@@ -121,3 +138,71 @@ export function createClayPlace(options: ClayPlaceOptions): Promise<ClayView>;
 export function moldClay(options: ClaySource & { signal?: AbortSignal }): Promise<ClayPlace & { toGLB(): Promise<ArrayBuffer> }>;
 /** The buildings around a position, best guess first. `sure` is false when the first two are too close to call. */
 export function findBuildings(options: ClayPosition & { limit?: number; signal?: AbortSignal }): Promise<{ sure: boolean; buildings: NearbyBuilding[] }>;
+
+export interface ClayMapState {
+  /** found: `buildings` has the closest ones. empty: no building is close. error: the map did not answer. */
+  status: "looking" | "found" | "empty" | "error";
+  /** A short sentence to show to a person. */
+  message: string;
+  error?: Error;
+  /** Where the person stands. Pass it to `createClayPlace` with `building: chosen.id`. */
+  position: { latitude: number; longitude: number; accuracy: number } | null;
+  /** Up to three, the best guess first. */
+  buildings: NearbyBuilding[];
+  chosen: NearbyBuilding | null;
+}
+
+export interface ClayMapMargin extends ClayMargin {
+  /** Boxes that names on the map keep clear of: [left, top, right, bottom] in pixels. */
+  avoid?: [number, number, number, number][];
+}
+
+export interface ClayMap {
+  readonly element: HTMLElement;
+  /** Put the person at a position, fly there, and find the closest buildings. */
+  stand(position: { latitude: number; longitude: number; accuracy?: number | null; heading?: number | null }): Promise<{ sure: boolean; buildings: NearbyBuilding[] } | null>;
+  /** Pick one of the buildings that were found. */
+  choose(id: string): void;
+  /** Take the person and the buildings off the map. */
+  clear(): void;
+  /** Fly to a position. `across` is how many meters the shorter side of the map shows. */
+  go(view: { latitude: number; longitude: number; across?: number }): Promise<void>;
+  /** Fly out to the whole world. */
+  goHome(): Promise<void>;
+  /** Zoom by a factor: 2 comes closer, 0.5 goes away. */
+  zoom(by: number): void;
+  setMargin(margin: ClayMapMargin): void;
+  dispose(): void;
+}
+
+/** A world map in clay colors. People tap where they are, and pick their building. */
+export function createClayMap(options: {
+  /** An element, or a CSS selector for one. */
+  container: HTMLElement | string;
+  /** Where to open. Without a position, the map opens on the whole world. */
+  latitude?: number;
+  longitude?: number;
+  /** How many meters the shorter side of the first view shows. Defaults to 700. */
+  across?: number;
+  margin?: ClayMapMargin;
+  label?: string;
+  /** `false` hides the map credit. Show it near the map yourself. */
+  credit?: boolean;
+  /** Folder with your own copy of the Overture Maps `.pmtiles` files. */
+  tiles?: string | URL;
+  onState?(state: ClayMapState): void;
+  /** Aborting removes the map. */
+  signal?: AbortSignal;
+}): Promise<ClayMap>;
+
+export interface ClayTown {
+  name: string;
+  /** Two-letter code of the state, in the United States only. */
+  state: string | null;
+  country: string;
+  latitude: number;
+  longitude: number;
+}
+
+/** Towns with 30,000 people or more whose name starts with the text, the largest first. It sends nothing to a server. */
+export function findTowns(text: string, options?: { limit?: number }): Promise<ClayTown[]>;

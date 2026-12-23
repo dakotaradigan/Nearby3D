@@ -2,42 +2,52 @@
 <html lang="en">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Real places as little clay mementos you can spin.">
-  <title>Nearby3D · Clay places</title>
-  <link rel="stylesheet" href="./styles.css">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="description" content="Find any building in the world on a clay map, and turn it into a little clay memento that you can spin.">
+  <!-- For hosts that send no headers of their own, such as GitHub Pages. Keep it the same as the policy in scripts/serve-demo.mjs. -->
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-wKRSYA+tCuy3rch5zJ6luavB97o5/s3VfK/3Mcu5b1U=' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com; font-src 'self'; object-src 'none'; base-uri 'self'">
+  <meta name="referrer" content="no-referrer">
+  <title>Nearby3D · Any building in clay</title>
   <link rel="stylesheet" href="./clay-places.css">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/loaders/GLTFLoader.js":"./vendor/three/GLTFLoader.js"}}</script>
 </head>
-<body>
-<main class="clay-places">
-  <header>
-    <h1>Nearby3D</h1>
-    <p>Real places, shrunk into little clay mementos you can spin.</p>
-  </header>
-  <div id="clay" class="clay-table"></div>
-  <p id="clay-status" class="clay-status" role="status">Warming up the clay.</p>
-  <div id="clay-choices" class="clay-row" role="group" aria-label="Ready-made places"></div>
-  <div class="clay-row">
-    <button id="clay-near" class="demo-primary" type="button">Mold the building near me</button>
-    <button id="clay-picture" type="button" disabled>Save a picture</button>
-    <button id="clay-model" type="button" disabled>Save the 3D model</button>
-  </div>
-  <div id="clay-near-choices" class="clay-row" role="group" aria-label="Buildings near you" hidden></div>
-  <p class="demo-note">Your browser asks before it shares your location. This page sends no position to a server. It downloads map tiles that each cover 1 to 5 km from Overture Maps, so the tile host can tell the rough area.</p>
-  <details>
-    <summary>What is real here?</summary>
-    <dl id="clay-facts" class="clay-facts"></dl>
-  </details>
-  <section aria-labelledby="code-heading">
-    <h2 id="code-heading">Add one to your app</h2>
-    <pre class="clay-code"><code>import { createClayPlace } from "nearby3d";
-import { spaceNeedle } from "nearby3d/places";
-
-createClayPlace({ container: "#place", place: spaceNeedle });</code></pre>
-    <p class="demo-note"><a href="https://github.com/dakotaradigan/Nearby3D/blob/main/docs/clay.md">Read the clay guide</a> · <a href="./map.html">Open the map sculpture tool</a> · <a href="./sources.html">Sources & models</a></p>
-  </section>
+<body class="molding">
+<main id="clay">
+  <div id="view" class="fill"></div>
+  <header id="title"><h1 id="name">Any building in clay</h1><p id="line" role="status">Warming up the clay.</p></header>
+  <footer id="foot">
+    <p id="hint">Drag to spin. Tap to press the clay.</p>
+    <div class="slide" id="picks" role="group" aria-label="Ready-made places"></div>
+    <div class="row" id="after"><button class="pill" id="wrong" type="button">Fix the look</button><button class="pill" id="picture" type="button">Share a picture</button></div>
+    <button class="pill main" id="mine" type="button">Make my building</button>
+    <small><button id="real" type="button">What is real?</button> <span id="credit"></span></small>
+  </footer>
+  <footer id="fixer" hidden><section class="sheet" id="fix" aria-labelledby="fixh">
+    <div class="top"><h2 id="fixh" tabindex="-1">Fix the look</h2><button class="pill" id="done" type="button">Done</button></div>
+    <div id="sets"></div>
+    <label class="set"><b>Words on the base</b><input id="words" maxlength="28" autocomplete="off" enterkeyhint="done"></label>
+  </section></footer>
 </main>
+<section id="find" aria-labelledby="ask" hidden>
+  <div id="street" class="fill"></div>
+  <header id="asking"><h1 id="ask">Where are you?</h1><p id="askline" role="status">Use your location, type a town, or tap the map.</p>
+    <div id="search"><input id="town" type="search" placeholder="Type a town" aria-label="Type a town" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search"><div id="towns" role="group" aria-label="Towns" hidden></div></div>
+  </header>
+  <div id="zoom"><button id="in" type="button" aria-label="Zoom in">+</button><button id="out" type="button" aria-label="Zoom out">−</button><button id="globe" type="button" aria-label="Show the whole world"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg></button></div>
+  <footer id="findfoot">
+    <div class="row" id="start"><button class="pill main" id="gps" type="button">Use my location</button><button class="pill" id="back" type="button">Back to the clay</button></div>
+    <section class="sheet" id="card" aria-labelledby="is" hidden><h2 id="is" tabindex="-1">Is it this one?</h2><div id="who" role="group" aria-label="The closest buildings"></div>
+      <button class="pill main" id="take" type="button">Yes, make it in clay</button><button class="pill" id="again" type="button">Pick another spot</button></section>
+    <small>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, <a href="https://www.geonames.org/">GeoNames</a></small>
+  </footer>
+</section>
+<dialog id="facts" aria-labelledby="facth"><div>
+  <h2 id="facth" tabindex="-1">What is real?</h2>
+  <div class="cols" id="lists"></div>
+  <p>Your position stays on your device. The page downloads pieces of an open map that each cover 1 to 5 km, so the map host can tell the rough area.</p>
+  <div class="row"><button class="pill main" id="close" type="button">Close</button><button class="pill" id="model" type="button">Save the 3D model</button></div>
+  <p><a href="https://github.com/dakotaradigan/Nearby3D">Put clay places in your own app</a></p>
+</div></dialog>
 <script type="module" src="./clay-places.js"></script>
 </body>
 </html>
