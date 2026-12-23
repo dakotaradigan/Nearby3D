@@ -1,15 +1,22 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
-import { createNearby3D, seattleModelUrl, seattlePreviewUrl, goldenGatePreviewUrl } from "../frontend/lib/index.js";
+import { createNearby3D } from "../frontend/lib/index.js";
 import { MODEL_LIMITS } from "../frontend/lib/model-safety.js";
 
-test("package imports without a browser and ships resolvable sample assets", () => {
+test("package imports without a browser, and every export is a published file", () => {
   assert.equal(typeof createNearby3D, "function");
-  assert.equal(fs.readFileSync(new URL(seattleModelUrl)).subarray(0, 4).toString(), "glTF");
-  for (const url of [seattlePreviewUrl, goldenGatePreviewUrl]) {
-    assert(fs.statSync(new URL(url)).size > 1000);
+  const { exports, files } = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  for (const path of Object.values(exports).flatMap(entry => typeof entry === "string" ? [entry] : Object.values(entry))) {
+    assert(fs.existsSync(new URL(`../${path}`, import.meta.url)), `${path} is missing`);
+    assert(path === "./package.json" || files.some(file => path.slice(2).startsWith(file)), `${path} is not published`);
   }
+});
+
+test("a viewer without a model explains what to pass, and draws nothing", async () => {
+  const { container, existing } = host();
+  await assert.rejects(createNearby3D({ container }), /needs a model.*createClayPlace/);
+  assert.deepEqual(container.children, [existing]);
 });
 
 test("mount rejects a missing container without accessing browser globals", async () => {

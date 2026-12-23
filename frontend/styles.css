@@ -16,14 +16,9 @@ a { color:var(--link); }
 footer { margin-top:40px; color:var(--muted); font-size:14px; }
 footer p { margin:8px 0; }
 article p { margin:20px 0; }
-.preview-gallery { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; margin-top:40px; }
-.preview-gallery figure { margin:0; min-width:0; }
-.preview-gallery img { display:block; width:100%; height:auto; aspect-ratio:1; object-fit:contain; }
-.preview-gallery figcaption { margin-top:8px; color:var(--muted); font-size:14px; }
 .home-clay { width: 200px; max-width: 100%; min-width: 0; }
 .home-clay-stage { position: relative; width: 200px; height: 180px; max-width: 100%; }
 .home-clay-stage::before { content: ""; position: absolute; width: 66%; height: 15px; bottom: 2px; left: 17%; background: radial-gradient(ellipse,rgba(39,55,37,.14),transparent 70%); filter: blur(4px); pointer-events: none; }
-.home-clay-art { display: block; width: 100%; height: 100%; object-fit: contain; }
 .home-clay-orbit { position: absolute; inset: 0; display: block; width: 100%; height: 100%; padding: 0; border: 0; background: transparent; border-radius: 8px; cursor: grab; touch-action: pan-y; }
 .home-clay-orbit.is-dragging { cursor: grabbing; }
 .home-clay-orbit canvas { width: 100%; height: 100%; display: block; pointer-events: none; }
@@ -67,7 +62,6 @@ article p { margin:20px 0; }
 .location-demo h2 { font-size:1.4rem; line-height:1.3; font-weight:500; letter-spacing:-.02em; margin:0 0 12px; }
 .demo-sculpture { text-align:center; min-width:0; }
 .demo-art { position:relative; width:min(100%,320px); aspect-ratio:1; margin:0 auto 16px; }
-#demo-fallback { position:absolute; inset:0; width:100%; height:100%; object-fit:contain; }
 .location-controls { min-width:0; }
 .location-actions { display:flex; flex-wrap:wrap; gap:8px; margin:20px 0 12px; }
 .location-actions button,.demo-text-button { min-height:44px; border:1px solid var(--hairline-strong); border-radius:8px; padding:9px 13px; background:transparent; color:var(--ink); cursor:pointer; }
@@ -83,7 +77,6 @@ article p { margin:20px 0; }
 .location-readout dd { margin:0; font-variant-numeric:tabular-nums; }
 .code-example { margin-top:48px; padding-top:28px; border-top:1px solid var(--hairline-strong); }
 .code-example pre { white-space:pre-wrap; overflow-wrap:anywhere; background:#e9ede5; border-radius:12px; padding:20px; font-size:14px; line-height:1.65; }
-.location-demo .preview-gallery { max-width:600px; margin:40px auto 0; }
 @media(max-width:680px) { .demo-playground { grid-template-columns:1fr; gap:28px; } .demo-art { width:240px; } .location-demo { padding:32px 20px; } }
 
 .place-search { display:flex; align-items:center; border:1px solid var(--hairline-strong); border-radius:12px; background:#fff; padding:5px; gap:6px; }

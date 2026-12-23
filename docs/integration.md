@@ -18,7 +18,7 @@ Nearby3D provides composable tools for building clay-style 3D experiences from l
 npm install github:dakotaradigan/Nearby3D
 ```
 
-Use a browser bundler that supports `new URL(..., import.meta.url)` assets, such as Vite. Create the viewer after its container exists and dispose it on component unmount. Three.js 0.160 or newer is a peer dependency, so the package and your app share one copy. With Vite 7 or older, add `optimizeDeps: { exclude: ["nearby3d"] }` to your Vite config, or the included Seattle sample does not load in development.
+Use a browser bundler such as Vite. Create the viewer after its container exists and dispose it on component unmount. Three.js 0.160 or newer is a peer dependency, so the package and your app share one copy.
 
 ## Add the browser experience
 
@@ -45,7 +45,7 @@ const nearby = await createNearbyExperience({
 await nearby.search("Kyoto, Japan");
 // await nearby.search({ latitude: 47.6205, longitude: -122.3493 });
 // await nearby.select(nearby.results.places[1].id);
-// await nearby.reset(); // Cancel work, clear results, return to the Seattle sample.
+// await nearby.reset(); // Cancel work, clear results, and empty the container.
 // nearby.dispose();
 ```
 
@@ -53,7 +53,7 @@ Provide the `#place` container, a status element, and your own choice/download U
 
 `search()` automatically builds the first usable result. `select(id)` builds another result from that search without another provider lookup. Both resolve to `{ place, bytes, attribution }` on success and `null` on operational failure; display errors from `onState`. New searches cancel older requests and stale results cannot replace the latest selection. `current` is `null` while pending or after failure, so disable downloads then. An optional `signal` cancels initialization and disposes the experience when aborted.
 
-Pass `initialModel` (GLB URL or bytes), `initialPoster`, and `initialLabel` to replace the Seattle sample that shows first and after `reset()`. Status messages use `initialLabel`.
+The container is empty until the first place is built, and again after `reset()`. To show a model of your own at those times, pass `initialModel` (GLB URL or bytes), and optionally `initialPoster` and `initialLabel`. Status messages use `initialLabel`.
 
 State statuses are `loading`, `idle`, `searching`, `building`, `ready`, and `error`. Add a blur/reveal class during pending states, as the included frontend does. The sculpture is real geometry; the transition is visual feedback.
 
@@ -136,7 +136,7 @@ viewer.setView(Math.PI / 4, 0.12);
 // viewer.dispose();
 ```
 
-Omit `model` to use the included Space Needle. `model` accepts a URL, ArrayBuffer, or typed array; `poster` supplies an optional loading image. Await replacements, or use `createNearbyExperience` for managed selection and cancellation. Disposal removes only the viewer's own elements and releases its renderer and listeners.
+`model` is required. It accepts a URL, ArrayBuffer, or typed array; `poster` supplies an optional loading image. Await replacements, or use `createNearbyExperience` for managed selection and cancellation. Disposal removes only the viewer's own elements and releases its renderer and listeners.
 
 Models must be static, self-contained GLB 2.0 files within the viewer's size and decoded-resource limits. External image/buffer URLs and unsupported features are rejected before rendering. See [security and resource limits](security.md) before connecting uploaded or generated assets.
 

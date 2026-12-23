@@ -210,7 +210,48 @@ test("an HTML or empty error page reports a readable message instead of a JSON s
   assert.match(nullBody.states.at(-1).message, /place service is unavailable/);
 });
 
-test("a custom initial model replaces the Seattle sample and its wording", async () => {
+test("without an initial model the viewer opens with the first place, and reset empties the container", async () => {
+  const states = [], opened = [], replaced = [];
+  let disposed = 0;
+  const experience = await createNearbyExperience({
+    container: {},
+    fetch: async () => response(result(place("1"), place("2"))),
+    onState: state => states.push(state.status),
+  }, {
+    createViewer: async options => { opened.push(marker(options.model)); return { replace: async data => replaced.push(marker(data)), setView() {}, dispose() { disposed++; } }; },
+    buildPlace: async candidate => bytes(Number(candidate.id)),
+  });
+  assert.deepEqual([states, opened], [["idle"], []]);
+  await experience.search("first");
+  await experience.select("2");
+  assert.deepEqual([opened, replaced], [[1], [2]]);
+  assert.equal(await experience.reset(), true);
+  assert.equal(disposed, 1);
+  assert.equal(states.at(-1), "idle");
+  await experience.search("again");
+  assert.deepEqual(opened, [1, 1]);
+  experience.dispose();
+  assert.equal(disposed, 2);
+});
+
+test("a viewer that opens after dispose is closed at once", async () => {
+  const opening = deferred();
+  let disposed = 0;
+  const experience = await createNearbyExperience({ container: {}, fetch: async () => response(result(place("1"))) },
+    { createViewer: () => opening.promise, buildPlace: async () => bytes(1) });
+  const request = experience.search("first");
+  await tick();
+  experience.dispose();
+  opening.resolve({ replace: async () => {}, setView() {}, dispose() { disposed++; } });
+  assert.equal(await request, null);
+  assert.equal(disposed, 1);
+});
+
+test("a missing container is reported before any search", async () => {
+  await assert.rejects(createNearbyExperience({}), /DOM container/);
+});
+
+test("a custom initial model comes with its own wording", async () => {
   const states = [];
   let seen;
   const viewer = { replace: async () => {}, setView() {}, dispose() {} };
@@ -224,6 +265,5 @@ test("a custom initial model replaces the Seattle sample and its wording", async
   assert.equal(marker(seen.model), 7);
   assert.equal(seen.poster, undefined);
   assert.match(states.at(-1).message, /^Campus model\./);
-  assert(!states.some(state => /Seattle/.test(state.message)));
   experience.dispose();
 });

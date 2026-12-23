@@ -10,14 +10,6 @@ Downloaded GLBs retain OpenStreetMap attribution and metadata describing the pla
 
 `server/regions.json` contains seven unchanged extract-boundary polygons from [Geofabrik's index](https://download.geofabrik.de/index-v1.json), retrieved 2026-11-30. They route requests to the appropriate regional map service; they are not political boundaries or sculpture geometry. Geofabrik identifies them as an [OpenStreetMap Produced Work requiring attribution](https://github.com/geofabrik/polygons_download.geofabrik.de#license). Source and license metadata are retained in that file.
 
-## Included concept artwork
-
-- `frontend/clay/seattle.glb`: textured clay geometry reconstructed by Meshy through Higgsfield from an AI-generated Seattle reference, then optimized for web use. Hidden surfaces are inferred; it is an artistic interpretation.
-- `frontend/clay/seattle.webp`: the original clay Space Needle preview and loading image.
-- `frontend/clay/golden-gate.webp`: an AI-generated clay-style Golden Gate Bridge preview. It is a flat image; a corresponding textured GLB is not included.
-
-These samples have no wooden display block. Their small clay terrain, trees, and water belong to the original scene. They were not made from Google Earth captures or reconstructed Google imagery. Fresh map sculptures use a different, procedural method and do not promise the samples' detailed appearance.
-
 ## Clay places
 
 `frontend/lib/clay/places.js` holds map data for seven ready-made places. Seven pictures in `docs/images/` are stills of the same models. The clay maker in `frontend/lib/clay/` turns the data into shapes on the device.

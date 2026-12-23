@@ -29,7 +29,7 @@ export interface NearbyExperienceOptions {
   onResults?(results: PlaceResults): void;
   onPlace?(place: BuiltPlace | null): void;
   signal?: AbortSignal;
-  /** Model shown first and after reset(). Defaults to the Seattle sample. */
+  /** Model shown first and after reset(). Without one, the container stays empty until the first place. */
   initialModel?: ModelSource;
   initialPoster?: string;
   /** Name used in status messages for the initial model. */

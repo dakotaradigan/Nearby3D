@@ -18,7 +18,7 @@ from app import clay_providers as provider
 from app.config import Settings
 
 logger = logging.getLogger(__name__)
-UNAVAILABLE = "New hometown sculptures aren’t switched on yet. You can still explore Seattle."
+UNAVAILABLE = "New sculptures aren’t switched on yet."
 ACTIVE = ("queued", "finding", "shaping", "texturing", "finishing")
 
 

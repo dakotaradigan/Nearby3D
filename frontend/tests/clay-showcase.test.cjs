@@ -4,13 +4,12 @@ const vm = require('node:vm');
 const assert = require('node:assert/strict');
 const root = path.join(__dirname, '..');
 const source = fs.readFileSync(path.join(root, 'clay-showcase.js'), 'utf8');
-const defaultBytes = new Uint8Array([1, 2, 3]).buffer;
 const newBytes = new Uint8Array([4, 5, 6]).buffer;
 const id = 'a'.repeat(32);
 
 function setup({ enabled = true, failure = false, brokenModel = false } = {}) {
   const nodes = new Map(), requests = [], replacements = [], storage = new Map();
-  let blob, copied, resets = 0;
+  let blob, copied, views = 0;
   function element() {
     const classes = new Set();
     return { value: '', textContent: '', hidden: true, open: false, children: [],
@@ -24,14 +23,14 @@ function setup({ enabled = true, failure = false, brokenModel = false } = {}) {
     label: 'Belém Tower', place_id: 'real-place-id', prompt: 'A handmade clay Belém Tower.',
     model_url: `/api/clay/jobs/${id}/model` };
   const context = {
-    window: { addEventListener() {}, ClayViewer: { create: async () => ({
-      reset() { resets++; }, setView() {}, dispose() {},
-      async replace(bytes) { if (brokenModel) throw Error('Bad model'); replacements.push(bytes); }
-    }) } },
+    window: { addEventListener() {}, ClayViewer: { create: async ({ bytes }) => {
+      if (brokenModel) throw Error('Bad model');
+      views++; replacements.push(bytes);
+      return { setView() {}, dispose() {}, async replace(next) { replacements.push(next); } };
+    } } },
     document: { getElementById: key => nodes.get(key), createElement: element, body: element() },
     fetch: async (url, options) => {
       requests.push([url, options]);
-      if (url === './clay/seattle.glb') return { ok: true, arrayBuffer: async () => defaultBytes };
       if (url === '/api/clay/capabilities') return { ok: true, json: async () => ({ generation_available: enabled, message: 'Generation is not switched on.' }) };
       if (url === '/api/clay/jobs') return { ok: true, json: async () => ({ id, state: 'queued' }) };
       if (url === `/api/clay/jobs/${id}`) return { ok: true, json: async () => job };
@@ -48,7 +47,7 @@ function setup({ enabled = true, failure = false, brokenModel = false } = {}) {
   vm.runInContext(fs.readFileSync(path.join(root, 'clay-gift.js'), 'utf8'), context);
   vm.runInContext(source, context);
   return { n: suffix => nodes.get(`home-clay-${suffix}`), requests, replacements, storage, context,
-    read: () => ({ blob, copied, resets }) };
+    read: () => ({ blob, copied, views }) };
 }
 async function ready() { await new Promise(setImmediate); }
 async function submit(t, text) { t.n('input').value = text; await t.n('form').submit({ preventDefault() {} }); }
@@ -75,18 +74,17 @@ async function submit(t, text) { t.n('input').value = text; await t.n('form').su
   await live.n('copy-prompt').click();
   assert.equal(live.read().copied, 'A handmade clay Belém Tower.');
   await submit(live, 'Seattle');
-  assert.equal(live.replacements[1], defaultBytes);
-  assert.equal(live.n('label').textContent, 'Space Needle · Seattle');
+  assert.equal(live.replacements.length, 2);
+  assert.equal(live.read().views, 1, 'one viewer shows every sculpture');
 
   for (const scenario of [{ failure: true }, { brokenModel: true }]) {
     const failed = setup(scenario); await ready();
     await submit(failed, 'Lisbon');
     assert.equal(failed.replacements.length, 0);
     assert.equal(failed.n('submit').disabled, false);
+    assert.equal(failed.n('stage').hidden, true);
     failed.n('download').click();
-    const oldGift = Buffer.from(await failed.read().blob.arrayBuffer());
-    assert(oldGift.includes(Buffer.from(new Uint8Array(defaultBytes))));
-    assert(!oldGift.includes(Buffer.from('A handmade clay Belém Tower.')));
+    assert.equal(failed.read().blob, undefined, 'there is nothing to save after a failure');
   }
-  console.log('PASS: arbitrary location request, polling, replacement, matching gift, Seattle reset, disabled service, and failure preservation.');
+  console.log('PASS: arbitrary location request, polling, replacement, matching gift, disabled service, and failures.');
 })().catch(error => { console.error(error); process.exitCode = 1; });

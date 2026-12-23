@@ -140,7 +140,7 @@ export async function createClayViewer({ button, canvas, poster, bytes, onViewCh
       else if (keys[event.key]) { event.preventDefault(); const step = keys[event.key]; setView(yaw + step[0], elevation + step[1]); }
     });
     button.hidden = false;
-    poster.hidden = true;
+    if (poster) poster.hidden = true;
     const observer = new ResizeObserver(resize);
     observer.observe(button);
     resize();

@@ -1,6 +1,5 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import fs from "node:fs";
 import { MODEL_LIMITS, validateModelBytes, readModelResponse } from "../frontend/lib/model-safety.js";
 import { createPlaceSculpture, exportSculptureGlb } from "../frontend/lib/sculpture.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
@@ -29,14 +28,15 @@ function dispose(object) { object.traverse(node => { node.geometry?.dispose(); f
 const png = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+a3ioAAAAASUVORK5CYII=", "base64");
 function pngUri(width = 1, height = 1) { const bytes = Buffer.from(png); bytes.writeUInt32BE(width, 16); bytes.writeUInt32BE(height, 20); return `data:image/png;base64,${bytes.toString("base64")}`; }
 
-test("bundled Seattle, PNG/WebP images, and typed-array subviews pass preflight", () => {
-  assert.equal(validateModelBytes(fs.readFileSync(new URL("../frontend/clay/seattle.glb", import.meta.url))).byteLength, 542280);
+// one pixel each: lossy, then lossless
+const webps = ["UklGRjQAAABXRUJQVlA4ICgAAACQAQCdASoBAAEAAsBMJaACdLoAA5gA/sTv9CjZRMU//iHOhzocySAA", "UklGRh4AAABXRUJQVlA4TBEAAAAvAAAAAAdQrSKXp/+BiOh/AAA="];
+
+test("PNG and WebP images and typed-array subviews pass preflight", () => {
   const original = new Uint8Array(glb()), padded = new Uint8Array(original.length + 10);
   padded.set(original, 5);
   assert.deepEqual(new Uint8Array(validateModelBytes(padded.subarray(5, 5 + original.length))), original);
   assert.doesNotThrow(() => validateModelBytes(altered(json => { json.images = [{ uri: pngUri() }]; })));
-  const webp = fs.readFileSync(new URL("../frontend/clay/seattle.webp", import.meta.url));
-  assert.doesNotThrow(() => validateModelBytes(altered(json => { json.images = [{ uri: `data:image/webp;base64,${webp.toString("base64")}` }]; })));
+  for (const webp of webps) assert.doesNotThrow(() => validateModelBytes(altered(json => { json.images = [{ uri: `data:image/webp;base64,${webp}` }]; })));
 });
 
 test("map sculptures including holes and the4096point limit round-trip through the real loader", async () => {

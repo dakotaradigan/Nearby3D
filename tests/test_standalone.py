@@ -22,8 +22,6 @@ class StandaloneTests(unittest.IsolatedAsyncioTestCase):
                 self.assertEqual(page.status_code, 200)
                 self.assertIn('Nearby3D', page.text)
                 self.assertNotIn('ask-bar', page.text)
-                model = await client.get('/clay/seattle.glb')
-                self.assertEqual(model.content[:4], b'glTF')
                 self.assertEqual((await client.get('/api/clay/capabilities')).json()['generation_available'], False)
                 self.assertEqual((await client.post('/api/clay/jobs', json={'location': 'Paris'})).status_code, 503)
                 self.assertEqual((await client.get('/api/resume')).status_code, 404)

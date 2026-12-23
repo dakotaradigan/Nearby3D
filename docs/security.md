@@ -4,7 +4,7 @@ Nearby3D validates requests and model inputs before expensive processing. These 
 
 ## Static GLB models
 
-The viewer accepts self-contained, static GLB 2.0 sculptures. It validates initial models and replacements before passing them to Three.js. The included Seattle sample and map-generated models use this format.
+The viewer accepts self-contained, static GLB 2.0 sculptures. It validates initial models and replacements before passing them to Three.js. Map-generated models use this format.
 
 | Resource | Limit |
 | --- | --- |

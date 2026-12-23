@@ -5,8 +5,8 @@ export type ModelSource = string | URL | ArrayBuffer | ArrayBufferView;
 
 export interface Nearby3DOptions {
   container: HTMLElement;
-  /** GLB URL or bytes. Defaults to the included Space Needle sample. */
-  model?: ModelSource;
+  /** GLB URL or bytes. */
+  model: ModelSource;
   /** Image shown while the model loads. */
   poster?: string;
   /** Accessible label for the viewer. */
@@ -24,6 +24,3 @@ export interface Nearby3DViewer {
 }
 
 export function createNearby3D(options: Nearby3DOptions): Promise<Nearby3DViewer>;
-export const seattleModelUrl: string;
-export const seattlePreviewUrl: string;
-export const goldenGatePreviewUrl: string;

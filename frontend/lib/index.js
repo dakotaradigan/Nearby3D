@@ -3,15 +3,11 @@ import { readModelResponse } from "./model-safety.js";
 export { createClayPlace, findBuildings, moldClay } from "./clay/index.js";
 export { createLocationTracker, getLocationPermission, isLocationSupported } from "./location.js";
 
-export const seattleModelUrl = new URL("../clay/seattle.glb", import.meta.url).href;
-export const seattlePreviewUrl = new URL("../clay/seattle.webp", import.meta.url).href;
-export const goldenGatePreviewUrl = new URL("../clay/golden-gate.webp", import.meta.url).href;
-
-/** Mount a clay viewer without depending on the demo's markup or global names. */
+/** Mount a viewer for a GLB model without depending on the demo's markup or global names. */
 export async function createNearby3D({
   container,
-  model = seattleModelUrl,
-  poster = model === seattleModelUrl ? seattlePreviewUrl : undefined,
+  model,
+  poster,
   label = "Explore this place in 3D",
   onViewChange,
   signal,
@@ -19,6 +15,7 @@ export async function createNearby3D({
   if (!container?.ownerDocument || typeof container.appendChild !== "function") {
     throw new TypeError("Nearby3D needs a DOM container element.");
   }
+  if (!model) throw new TypeError("createNearby3D needs a model: a GLB URL or its bytes. For a clay place, use createClayPlace.");
   const doc = container.ownerDocument;
   const root = doc.createElement("div");
   root.className = "nearby3d";

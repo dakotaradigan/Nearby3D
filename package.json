@@ -1,6 +1,6 @@
 {
   "name": "nearby3d",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Real places as little clay mementos you can spin, for apps, social experiences, and games.",
   "type": "module",
   "license": "MIT",
@@ -22,9 +22,6 @@
       "default": "./frontend/lib/clay/places.js"
     },
     "./style.css": "./frontend/lib/style.css",
-    "./assets/seattle.glb": "./frontend/clay/seattle.glb",
-    "./assets/seattle.webp": "./frontend/clay/seattle.webp",
-    "./assets/golden-gate.webp": "./frontend/clay/golden-gate.webp",
     "./location": {
       "types": "./types/location.d.ts",
       "default": "./frontend/lib/location.js"
@@ -52,9 +49,6 @@
     "!frontend/lib/clay/maker/",
     "types/",
     "server/",
-    "frontend/clay/seattle.glb",
-    "frontend/clay/seattle.webp",
-    "frontend/clay/golden-gate.webp",
     "docs/assets.md",
     "docs/clay.md",
     "docs/integration.md",
