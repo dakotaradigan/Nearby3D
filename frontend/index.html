@@ -3,86 +3,41 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <meta name="description" content="Composable location and clay-style 3D tools. Explore the example, export a model, and build with the package.">
-  <title>Nearby3D · A little piece of anywhere</title>
+  <meta name="description" content="Real places as little clay mementos you can spin.">
+  <title>Nearby3D · Clay places</title>
   <link rel="stylesheet" href="./styles.css">
-  <link rel="stylesheet" href="./lib/style.css">
+  <link rel="stylesheet" href="./clay-places.css">
+  <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/loaders/GLTFLoader.js":"./vendor/three/GLTFLoader.js"}}</script>
 </head>
 <body>
-<main class="location-demo">
+<main class="clay-places">
   <header>
-    <p class="eyebrow">Little places. Big possibilities.</p>
     <h1>Nearby3D</h1>
-    <p>Clay-style 3D tools for your next app.</p>
+    <p>Real places, shrunk into little clay mementos you can spin.</p>
   </header>
-
-  <div class="demo-playground">
-    <section class="demo-sculpture" aria-labelledby="place-name">
-      <div id="model-stage" class="demo-art">
-        <img id="demo-fallback" src="./clay/seattle.webp" alt="Clay Space Needle with trees and blue water" width="1254" height="1254">
-        <div id="demo-viewer"></div>
-      </div>
-      <p id="model-kind" class="eyebrow">Included clay sample</p>
-      <h2 id="place-name">Space Needle</h2>
-      <p id="model-status" class="demo-note" role="status">Loading the 3D viewer…</p>
-      <p id="model-detail" class="demo-note">Pick a place to make something new.</p>
-      <p id="place-source" class="demo-note" hidden><a id="place-map" target="_blank" rel="noopener noreferrer">View this place on OpenStreetMap</a></p>
-      <button id="download-model" class="demo-text-button" type="button" disabled>Keep this place · Download GLB</button>
-    </section>
-
-    <section class="location-controls" aria-labelledby="location-heading">
-      <h2 id="location-heading">Choose a place to build.</h2>
-      <form id="place-form">
-        <label for="place-query" class="sr-only">City, ZIP code, or public landmark</label>
-        <div class="place-search">
-          <input id="place-query" name="place" type="search" maxlength="160" placeholder="City, ZIP, or public landmark" autocomplete="off" required>
-          <button id="search-place" class="demo-primary" type="submit" disabled>Make it</button>
-        </div>
-      </form>
-      <p class="demo-note">Or try <button class="example-place" type="button" data-query="98038">98038</button>, <button class="example-place" type="button" data-query="98074">98074</button>, or <button class="example-place" type="button" data-query="Eiffel Tower, Paris">Paris</button>.</p>
-      <div class="location-actions">
-        <button id="locate-once" type="button" disabled>Use my location</button>
-        <button id="follow-walk" type="button" aria-pressed="false" disabled>Follow my walk</button>
-        <button id="stop-location" type="button" disabled>Stop & clear</button>
-      </div>
-      <p id="location-status" class="demo-note" role="status" aria-live="polite">Location is off. Choose a place or share your location.</p>
-      <p id="accuracy-note" class="demo-note" hidden></p>
-      <div id="place-results" hidden>
-        <p id="results-heading" class="eyebrow">Choose a nearby place</p>
-        <p id="results-note" class="demo-note" hidden></p>
-        <ul id="place-list" class="place-list" aria-labelledby="results-heading"></ul>
-      </div>
-      <details class="demo-privacy">
-        <summary>How location is used</summary>
-        <p>No permission is requested until you choose location. Coordinates go to your local server to find nearby places; the map provider receives a surrounding map area. Typed searches go to Photon. Nothing is saved as a route.</p>
-        <p>Walking updates run while this page is visible, after at least 100 m and 60 seconds. Stop or hide the page to stop tracking and clear the result. A location reading cannot prove which shop you are facing.</p>
-        <p><a href="https://photon.komoot.io" target="_blank" rel="noopener noreferrer">Photon</a> · <a href="https://ovp.dresel.systems/en/faq.html" target="_blank" rel="noopener noreferrer">Map service & privacy</a></p>
-      </details>
-    </section>
+  <div id="clay" class="clay-table"></div>
+  <p id="clay-status" class="clay-status" role="status">Warming up the clay.</p>
+  <div id="clay-choices" class="clay-row" role="group" aria-label="Ready-made places"></div>
+  <div class="clay-row">
+    <button id="clay-near" class="demo-primary" type="button">Mold the building near me</button>
+    <button id="clay-picture" type="button" disabled>Save a picture</button>
+    <button id="clay-model" type="button" disabled>Save the 3D model</button>
   </div>
+  <div id="clay-near-choices" class="clay-row" role="group" aria-label="Buildings near you" hidden></div>
+  <p class="demo-note">Your browser asks before it shares your location. This page sends no position to a server. It downloads map tiles that each cover 1 to 5 km from Overture Maps, so the tile host can tell the rough area.</p>
+  <details>
+    <summary>What is real here?</summary>
+    <dl id="clay-facts" class="clay-facts"></dl>
+  </details>
+  <section aria-labelledby="code-heading">
+    <h2 id="code-heading">Add one to your app</h2>
+    <pre class="clay-code"><code>import { createClayPlace } from "nearby3d";
+import { spaceNeedle } from "nearby3d/places";
 
-  <section class="code-example" aria-labelledby="code-heading">
-    <h2 id="code-heading">A place you can build with.</h2>
-    <p>Search finds mapped buildings, parks, and water nearby. Their real outlines become a rotatable clay-style model you can take into an app or game. Heights may be estimated; trees and colors are illustrative. These are map sculptures, not photo reconstructions.</p>
-    <pre><code>import { createNearbyExperience } from "nearby3d/experience";
-import "nearby3d/style.css";
-
-const nearby = await createNearbyExperience({
-  container: document.querySelector("#place"),
-  endpoint: "/api/places",
-});
-
-await nearby.search("Kyoto, Japan");
-// Or: await nearby.search({ latitude, longitude });
-// nearby.current.bytes contains the downloadable GLB.
-// nearby.dispose() when your component unmounts.</code></pre>
-    <p class="demo-note">This example combines place lookup, local mesh generation, and the 3D viewer. Use the pieces together or connect your own GeoJSON and GLB files. See <a href="https://github.com/dakotaradigan/Nearby3D/blob/main/docs/integration.md">integration examples</a> and <a href="https://github.com/dakotaradigan/Nearby3D/blob/main/docs/providers.md">provider setup</a>. Five-digit inputs here are US ZIP codes.</p>
+createClayPlace({ container: "#place", place: spaceNeedle });</code></pre>
+    <p class="demo-note"><a href="https://github.com/dakotaradigan/Nearby3D/blob/main/docs/clay.md">Read the clay guide</a> · <a href="./map.html">Open the map sculpture tool</a> · <a href="./sources.html">Sources & models</a></p>
   </section>
-  <footer>
-    <p>Map data © <a href="https://www.openstreetmap.org/copyright">OpenStreetMap contributors</a> · <a href="https://opendatacommons.org/licenses/odbl/1-0/">ODbL</a>. Source and interpretation details are included in downloaded models.</p>
-    <a href="https://github.com/dakotaradigan/Nearby3D">Get the package</a> · <a href="./sources.html">Sources & models</a>
-  </footer>
 </main>
-<script type="module" src="./location-demo.js"></script>
+<script type="module" src="./clay-places.js"></script>
 </body>
 </html>

@@ -2,7 +2,7 @@ import test from "node:test";
 import assert from "node:assert/strict";
 import fs from "node:fs";
 import vm from "node:vm";
-import * as THREE from "../frontend/vendor/three/three.module.js";
+import * as THREE from "three";
 import { validateModelBytes } from "../frontend/lib/model-safety.js";
 import { exportSculptureGlb } from "../frontend/lib/sculpture.js";
 

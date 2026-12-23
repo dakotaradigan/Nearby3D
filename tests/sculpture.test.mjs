@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
-import * as THREE from "../frontend/vendor/three/three.module.js";
-import { GLTFLoader } from "../frontend/vendor/three/GLTFLoader.js";
+import * as THREE from "three";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { createPlaceSculpture, exportSculptureGlb } from "../frontend/lib/sculpture.js";
 
 const coordinates = ring => ring.map(([x, y]) => [-122.35 + x * 0.0001, 47.62 + y * 0.0001]);

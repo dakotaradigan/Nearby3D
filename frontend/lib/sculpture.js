@@ -1,4 +1,4 @@
-import * as THREE from "../vendor/three/three.module.js";
+import * as THREE from "three";
 
 const EARTH_RADIUS = 6371008.8;
 const RADIANS = Math.PI / 180;

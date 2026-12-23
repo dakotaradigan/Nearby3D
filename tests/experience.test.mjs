@@ -1,7 +1,7 @@
 import test from "node:test";
 import assert from "node:assert/strict";
 import { createNearbyExperience } from "../frontend/lib/experience.js";
-import { GLTFLoader } from "../frontend/vendor/three/GLTFLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const bytes = value => new Uint8Array([value, 0, 0, 0]).buffer;
 const marker = value => new Uint8Array(value)[0];

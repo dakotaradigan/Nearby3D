@@ -2,7 +2,7 @@
 
 `createLocationTracker` supplies browser position updates to your app, with opt-in permission, movement thresholds, and lifecycle cleanup. Use its callback for a game, check-in, or nearby-place experience.
 
-To try it with place lookup and mesh generation, run `npm run dev` with Node 18+ and open `http://127.0.0.1:8090`. The example serves `/api/places` and uses public Photon/Dresel map endpoints. See [integration](integration.md) to mount the route in your application and [Provider setup](providers.md) to configure data services. A static file server alone does not provide the lookup route.
+To try it with place lookup and mesh generation, run `npm run dev` with Node 18+ and open `http://127.0.0.1:8090/map.html`. The example serves `/api/places` and uses public Photon/Dresel map endpoints. See [integration](integration.md) to mount the route in your application and [Provider setup](providers.md) to configure data services. A static file server alone does not provide the lookup route.
 
 ## Visitor controls
 
