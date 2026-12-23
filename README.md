@@ -1,14 +1,12 @@
 # Nearby3D
 
-**Composable location and clay-style 3D tools for JavaScript.**
+**Real places, shrunk into little clay mementos you can spin.**
 
-Turn mapped buildings, parks, and water into small 3D models. Build meshes from GeoJSON, display rotatable GLBs, and connect opt-in location updates to your application.
+Nearby3D is a JavaScript package that puts small 3D places in your app. Drop a landmark into a social post, make nearby places collectible in a game, or build a shelf of travel keepsakes.
 
-Use the pieces together or on their own: make nearby places collectible in a game, add a spinnable landmark to a social check-in, or build a gallery of travel keepsakes.
+## The new look
 
-## Where the look is going
-
-**These pictures show the next look. The package you install today does not make it yet.** They are stills of 3D models from a prototype outside this repository. For what ships now, see [Included assets](#included-assets).
+**These pictures show where Nearby3D is going. The package does not make this look yet.** They are stills of 3D models from a prototype outside this repository.
 
 <p align="center">
   <img src="docs/images/space-needle.webp" alt="Clay Space Needle on a round green base with small trees and people" width="49%">
@@ -21,6 +19,17 @@ Use the pieces together or on their own: make nearby places collectible in a gam
 </p>
 
 Four places in Seattle and three in Helsinki. The building outlines come from maps. Proportions are exaggerated, and many details are estimated or shaped by hand. Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL) and City of Seattle. See [asset provenance](docs/assets.md#next-look-pictures).
+
+## Today and next
+
+| | In the package today | Next |
+| --- | --- | --- |
+| **Look** | Simple shapes in matte clay colors, built from map outlines | Soft clay with fingerprints, on a round base with the place's name |
+| **Scene** | One building, park, or body of water | The building with its streets, trees, neighbors, and tiny people |
+| **Motion** | Drag or use arrow keys to rotate | A short reveal that sculpts the place from a ball of clay |
+| **Location** | Search for a place, or list places near a visitor who opts in | Mold the building closest to the visitor |
+
+The **Next** column describes a prototype. It has no release date, and details can change. The rest of this page describes the package today.
 
 ## Install
 
@@ -46,7 +55,7 @@ const viewer = await createNearby3D({
   container: document.querySelector("#place"),
 });
 
-// Defaults to the included Space Needle model.
+// Defaults to the Space Needle sample under "Included assets" below.
 // Pass model: "/models/your-place.glb" to load your own.
 // viewer.dispose() when your component unmounts.
 ```
@@ -147,6 +156,8 @@ The example connects to public Photon and Overpass endpoints. Configure alternat
 See [provider setup](docs/providers.md) for requirements, environment variables, and runnable commands. Keep service credentials in your backend's environment.
 
 ## Included assets
+
+These two ship in the package today. They are earlier artwork, not the new look.
 
 | Space Needle · Seattle | Golden Gate Bridge · San Francisco |
 | :---: | :---: |
