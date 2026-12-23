@@ -1,0 +1,158 @@
+# Clay places
+
+`createClayPlace` puts one real place on a page as a clay model. A ball of clay turns into the place in a few seconds. People can spin it, pinch to zoom, and tap to leave a thumb dent.
+
+```js
+import { createClayPlace } from "nearby3d";
+
+const clay = await createClayPlace({
+  container: "#place",
+  latitude: 47.6205,
+  longitude: -122.3493,
+});
+```
+
+The model fills a container that has a height. In a container without a height it is a square as wide as the container. No CSS file is needed.
+
+All of the work runs in the browser. There is no API key, no server of your own, and no cost per model.
+
+## Choose what to mold
+
+| Pass | Result |
+| --- | --- |
+| `latitude`, `longitude` | The closest building on the map, with its streets, trees, and neighbors. |
+| `building` as well | One specific building. Get its id from `findBuildings`. |
+| `place` | A ready-made place, or `place` data that you saved earlier. It needs no map lookup. |
+
+`nearby3d/places` has seven ready-made places: `spaceNeedle`, `pikePlaceMarket`, `smithTower`, `dicksDriveIn`, `helsinkiCathedral`, `annankatu24`, and `helsinginPystygrilli`.
+
+A phone's position is often a few buildings wrong. When `sure` is `false`, let the person tap the right one:
+
+```js
+import { findBuildings } from "nearby3d";
+
+const position = { latitude, longitude, accuracy };
+const { sure, buildings } = await findBuildings({ ...position, limit: 3 });
+// buildings: [{ id, name, distance, height, area, outline }], best guess first
+await clay.show({ ...position, building: buildings[0].id });
+```
+
+Ask for the location only after the person taps a button. [`createLocationTracker`](location.md) does this for you.
+
+## Options
+
+| Option | Default | Use it to |
+| --- | --- | --- |
+| `name` | Name on the map, or the street | Set the words on the base. `""` gives a plain base. The clay letters cover Latin scripts; other letters stay blank. |
+| `paper`, `base` | Picked to suit the building | Set the background and base colors, as `#rrggbb`. |
+| `look` | From the map | Correct the building. See [below](#correct-the-look). |
+| `animate` | `true` | `false` shows the place at once. People who ask their device for less motion always get this. |
+| `zoom` | `false` | `true` gives the clay every gesture, for a full-screen view. By default the page still scrolls over it, and people zoom with a pinch or Ctrl and the wheel. |
+| `label` | "A clay model of …" | Set the text for screen readers. |
+| `credit` | `true` | `false` hides the map credit. Then show `clay.current.credit` near the model yourself. |
+| `accuracy`, `heading` | 10 m, none | Improve the choice of building. `heading` is a compass direction in degrees. |
+| `tiles` | Overture Maps | Read the map from your own copy. See [below](#map-data). |
+| `onState` | | Receive `{ status, message, error }`. `status` is `molding`, `sculpting`, `ready`, or `error`. |
+| `signal` | | Abort to remove the clay place. |
+
+## The clay on the page
+
+```js
+await clay.show({ place: smithTower });   // turn back into a ball, then into another place
+clay.turn(Math.PI / 2);                   // radians
+clay.current.facts;                       // { fromMap, guessed, byHand }, in plain sentences
+const png = await clay.toImage({ width: 1200, height: 1200 });
+const glb = await clay.toGLB();
+clay.dispose();                           // when your component unmounts
+```
+
+If `show()` fails, the last place stays. If a newer `show()` starts first, the older one rejects with an `AbortError`.
+
+Keep `clay.current.place` to mold the same place again later. It is plain JSON of about 2 to 50 KB and needs no new map lookup.
+
+In React, mount it in an effect:
+
+```jsx
+useEffect(() => {
+  const removal = new AbortController();
+  createClayPlace({ container: ref.current, place, signal: removal.signal })
+    .catch((error) => { if (error.name !== "AbortError") setProblem(error.message); });
+  return () => removal.abort();
+}, [place]);
+```
+
+## Use the model in a game
+
+`moldClay` takes the same place options and shows nothing. It also runs in Node 18 or newer.
+
+```js
+import { moldClay } from "nearby3d";
+import { smithTower } from "nearby3d/places";
+
+const { toGLB, credit } = await moldClay({ place: smithTower });
+const bytes = await toGLB();
+```
+
+The GLB is one mesh, about 2 to 3 units wide, that stands on the ground at `y = 0`. It keeps the clay shapes, the colors, and the soft light. It does **not** keep the fingerprints, the shallow focus, or the sculpting: `createClayPlace` draws those itself. A file is about 5 to 15 MB with 200,000 to 500,000 triangles, so simplify and compress it for a scene with many places. The older `createNearby3D` viewer refuses files of this size.
+
+## Correct the look
+
+The map knows the outline, and often the height. It rarely knows the colors or the windows, so the maker guesses. Pass what you know:
+
+```js
+createClayPlace({
+  container: "#place", latitude, longitude,
+  look: {
+    floors: 3,
+    wall: { color: "#a8402f", material: "brick" },
+    roof: { form: "flat", color: "#5b5550" },
+    door: { color: "#2d5f8a" },
+  },
+});
+```
+
+`roof.form` is `flat`, `gable`, `hip`, `pyramid`, `gambrel`, `mansard`, `shed`, `butterfly`, or `dome`. Unknown values are ignored. `look` is for buildings from the map. It replaces the hand-made shapes of a ready-made place.
+
+## What is real and what is guessed
+
+Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. Stadiums and other free-form buildings are the weakest.
+
+## Map data
+
+Places come from [Overture Maps](https://overturemaps.org/), which includes OpenStreetMap. The browser downloads map tiles that each cover 1 to 5 km directly from Overture's public storage. The exact position stays on the device, but the storage host sees the IP address and which tiles were read.
+
+**Keep the credit.** The data is under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `createClayPlace` shows "© OpenStreetMap contributors, Overture Maps" in a corner. Pictures from `toImage()` do not contain the credit, so put it next to them. The GLB stores it.
+
+Overture's storage is free and has no uptime promise. For a busy app, copy `buildings.pmtiles`, `transportation.pmtiles`, `base.pmtiles`, and `places.pmtiles` from one [release](https://docs.overturemaps.org/) to storage of your own that allows range requests and CORS. Then pass `tiles: "https://your.example/folder"`.
+
+## Security policy
+
+A page with a strict Content Security Policy needs these sources:
+
+```
+script-src 'self' 'wasm-unsafe-eval';
+worker-src blob:;
+connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com;
+```
+
+Without `worker-src blob:` the maker runs on the page itself, and the page stops for a few seconds. Without `'wasm-unsafe-eval'` it cannot run. The last line is only for the live map.
+
+## Errors
+
+Errors have a `code` and a `message` that you can show to people.
+
+| `code` | Meaning |
+| --- | --- |
+| `position` | The latitude or longitude is not valid. |
+| `no-building` | The map shows no building within 120 m, or the `building` id is not near. |
+| `map` | The map did not answer. |
+| `place` | The `place` data has no building outline. |
+| `webgl` | The browser did not start 3D graphics. |
+| `blocked` | The page's security policy blocks WebAssembly. |
+| `maker` | The background worker stopped. |
+
+## Size and speed
+
+An app loads about 150 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. In tests on a cloud computer without a graphics card, a place took shape in 3 to 7 seconds and its soft light followed 5 to 25 seconds later. Phones are not measured yet.
+
+`nearby3d/clay` exports only the clay functions. Use it to keep the older sample files out of your build folder.

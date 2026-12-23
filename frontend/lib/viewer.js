@@ -4,8 +4,8 @@ import { validateModelBytes } from "./model-safety.js";
 export async function createClayViewer({ button, canvas, poster, bytes, onViewChange }) {
     bytes = validateModelBytes(bytes);
     const [THREE, { GLTFLoader }] = await Promise.all([
-      import("../vendor/three/three.module.js"),
-      import("../vendor/three/GLTFLoader.js")
+      import("three"),
+      import("three/addons/loaders/GLTFLoader.js")
     ]);
     // Embedded data-image textures use <img>, preserving the site's existing
     // img-src data: policy without blob fetches or external texture requests.

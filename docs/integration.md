@@ -1,4 +1,6 @@
-# Build with Nearby3D
+# Build map sculptures with Nearby3D
+
+This guide covers the simpler map sculptures. For the clay places in the README pictures, see [Clay places](clay.md).
 
 Nearby3D provides composable tools for building clay-style 3D experiences from location data. Generate a mesh from GeoJSON, display a GLB, or connect location updates to your app. The example combines these tools into **place lookup → mapped outline → clay mesh → rotatable viewer → GLB download**.
 
@@ -16,7 +18,7 @@ Nearby3D provides composable tools for building clay-style 3D experiences from l
 npm install github:dakotaradigan/Nearby3D
 ```
 
-Use a browser bundler that supports `new URL(..., import.meta.url)` assets, such as Vite. Create the viewer after its container exists and dispose it on component unmount.
+Use a browser bundler that supports `new URL(..., import.meta.url)` assets, such as Vite. Create the viewer after its container exists and dispose it on component unmount. Three.js 0.160 or newer is a peer dependency, so the package and your app share one copy. With Vite 7 or older, add `optimizeDeps: { exclude: ["nearby3d"] }` to your Vite config, or the included Seattle sample does not load in development.
 
 ## Add the browser experience
 

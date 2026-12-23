@@ -1,0 +1,11 @@
+.clay-places h2 { font-size:1.25rem; font-weight:500; margin:32px 0 12px; }
+.clay-table { aspect-ratio:1; max-height:70vh; width:100%; overflow:hidden; border-radius:20px; background:#e8a838; }
+.clay-status { margin:12px 0; min-height:1.6em; }
+.clay-row { display:flex; flex-wrap:wrap; gap:8px; margin:0 0 12px; }
+.clay-row button { min-height:44px; padding:8px 16px; border:1px solid var(--hairline-strong); border-radius:22px; background:var(--card); color:var(--ink); cursor:pointer; }
+.clay-row button[aria-pressed="true"], .clay-row .demo-primary { background:var(--link); border-color:var(--link); color:#fff; }
+.clay-row button:disabled { opacity:.55; cursor:default; }
+.clay-facts dt { font-weight:500; margin-top:12px; }
+.clay-facts dd { margin:4px 0 0; color:var(--muted); }
+.clay-places summary { min-height:44px; padding:10px 0; color:var(--link); cursor:pointer; }
+.clay-code { overflow-x:auto; padding:16px; border-radius:12px; background:var(--card); font-size:14px; }

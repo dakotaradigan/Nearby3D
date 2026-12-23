@@ -23,6 +23,10 @@ Models must embed their geometry and images. External buffer or image URLs are r
 
 Invalid, unsupported, or over-budget models reject with an error. A failed replacement preserves the currently displayed model. Use your application's error state and cancellation signal when loading models. These checks enforce the supported resource contract; they do not turn a general-purpose browser graphics stack into an arbitrary-file sandbox.
 
+## Clay places
+
+The clay maker runs in the browser, in a worker made from a `blob:` URL, and uses WebAssembly. See the [security policy it needs](clay.md#security-policy). Its GLB files are larger than the viewer limits above. Pass `latitude` and `longitude` from your app, not from an untrusted link: each new area downloads map tiles.
+
 ## Servers
 
 The Node example catches malformed request targets and request-handler failures. Provider JSON is bounded to 6 MiB, with a timeout, and rejected or interrupted response bodies are cancelled. The example binds to loopback by default and limits provider lookup concurrency. For public or multiuser hosting, add authentication or fair client quotas as needed, alongside trusted-host/origin and proxy policies.
@@ -37,4 +41,6 @@ Provider credentials belong on the backend. Keep the generation budget small whe
 
 Location starts only through the tracker's explicit `locate()` or `start()` call. Cancellation, disposal, and page hiding stop or invalidate tracking; a consumer that cancels from the `requesting` callback does not start a browser location request.
 
-The map example sends coordinates to its same-origin service. Exclude coordinate query strings from application, reverse-proxy, and analytics logs. It does not retain a route history. See [location integration](location.md) for foreground tracking and accuracy behavior.
+`createClayPlace` and `findBuildings` keep the exact position on the device. They download map tiles that each cover 1 to 5 km directly from Overture Maps or from your own `tiles` address, so that host sees an IP address and a rough area.
+
+The map sculpture example sends coordinates to its same-origin service. Exclude coordinate query strings from application, reverse-proxy, and analytics logs. It does not retain a route history. See [location integration](location.md) for foreground tracking and accuracy behavior.

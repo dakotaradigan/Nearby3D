@@ -1,3 +1,4 @@
+export * from "./clay.js";
 export * from "./location.js";
 
 export type ModelSource = string | URL | ArrayBuffer | ArrayBufferView;

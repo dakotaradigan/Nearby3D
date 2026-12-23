@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import fs from "node:fs";
 import { MODEL_LIMITS, validateModelBytes, readModelResponse } from "../frontend/lib/model-safety.js";
 import { createPlaceSculpture, exportSculptureGlb } from "../frontend/lib/sculpture.js";
-import { GLTFLoader } from "../frontend/vendor/three/GLTFLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 function fixture() {
   return {

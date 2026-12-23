@@ -4,7 +4,7 @@ import fs from "node:fs";
 import { mountLocationDemo } from "../frontend/location-demo.js";
 import { createNearbyExperience } from "../frontend/lib/experience.js";
 import { createLocationTracker } from "../frontend/lib/location.js";
-import { GLTFLoader } from "../frontend/vendor/three/GLTFLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const tick = () => new Promise(resolve => setImmediate(resolve));
 const model = id => ({ id: `way/${id}`, name: `Local park ${id}`, kind: "park", distanceM: id * 20,
@@ -23,7 +23,7 @@ async function setup() {
     click() { this.dispatchEvent(new Event("click")); }
   }
   const nodes = new Map();
-  const html = fs.readFileSync(new URL("../frontend/index.html", import.meta.url), "utf8");
+  const html = fs.readFileSync(new URL("../frontend/map.html", import.meta.url), "utf8");
   for (const match of html.matchAll(/id="([^"]+)"/g)) nodes.set(match[1], new Element());
   const document = new EventTarget(), window = new EventTarget();
   document.visibilityState = "visible";

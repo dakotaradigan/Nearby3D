@@ -12,6 +12,8 @@ const option = name => args[args.indexOf(name) + 1];
 const port = Number(args.includes("--port") ? option("--port") : process.env.PORT || 8090);
 const host = args.includes("--host") ? option("--host") : process.env.HOST || "127.0.0.1";
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".webp": "image/webp", ".glb": "model/gltf-binary", ".ttf": "font/ttf", ".txt": "text/plain; charset=utf-8" };
+// The hash allows the pages' import map. The clay maker runs WebAssembly in a worker made from a blob, and reads map tiles from Overture.
+const policy = "default-src 'self'; script-src 'self' 'sha256-wKRSYA+tCuy3rch5zJ6luavB97o5/s3VfK/3Mcu5b1U=' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 const handlePlaces = createPlacesHandler({ service: createPlaceService({
   geocoderUrl: process.env.NEARBY3D_GEOCODER_URL || undefined,
   overpassUrl: process.env.NEARBY3D_OVERPASS_URL || undefined,
@@ -21,7 +23,7 @@ async function handleRequest(request, response) {
   response.setHeader("Permissions-Policy", "geolocation=(self), camera=(), microphone=()");
   response.setHeader("Referrer-Policy", "no-referrer");
   response.setHeader("X-Content-Type-Options", "nosniff");
-  response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; img-src 'self' data:; connect-src 'self'; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'");
+  response.setHeader("Content-Security-Policy", policy);
   if (await handlePlaces(request, response)) return;
   if (!["GET", "HEAD"].includes(request.method)) { response.writeHead(405); response.end(); return; }
   try {

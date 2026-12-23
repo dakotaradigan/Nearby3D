@@ -1,5 +1,6 @@
 import { createClayViewer } from "./viewer.js";
 import { readModelResponse } from "./model-safety.js";
+export { createClayPlace, findBuildings, moldClay } from "./clay/index.js";
 export { createLocationTracker, getLocationPermission, isLocationSupported } from "./location.js";
 
 export const seattleModelUrl = new URL("../clay/seattle.glb", import.meta.url).href;

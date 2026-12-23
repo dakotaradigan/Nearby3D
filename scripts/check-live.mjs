@@ -4,7 +4,7 @@ import { createHash } from "node:crypto";
 import { setTimeout } from "node:timers/promises";
 import { createPlaceService } from "../server/places.mjs";
 import { createPlaceSculpture, exportSculptureGlb } from "../frontend/lib/sculpture.js";
-import { GLTFLoader } from "../frontend/vendor/three/GLTFLoader.js";
+import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 
 const service = createPlaceService({
   geocoderUrl: process.env.NEARBY3D_GEOCODER_URL || undefined,

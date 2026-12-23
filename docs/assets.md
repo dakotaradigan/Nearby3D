@@ -18,18 +18,20 @@ Downloaded GLBs retain OpenStreetMap attribution and metadata describing the pla
 
 These samples have no wooden display block. Their small clay terrain, trees, and water belong to the original scene. They were not made from Google Earth captures or reconstructed Google imagery. Fresh map sculptures use a different, procedural method and do not promise the samples' detailed appearance.
 
-## Next-look pictures
+## Clay places
 
-The pictures in `docs/images/` show the planned look. They are flat renders of 3D models from a prototype that is not part of this package. The package does not produce this look yet, and the models are not included.
+`frontend/lib/clay/places.js` holds map data for seven ready-made places. Seven pictures in `docs/images/` are stills of the same models. The clay maker in `frontend/lib/clay/` turns the data into shapes on the device.
 
-- Seattle (`space-needle`, `pike-place-market`, `smith-tower`, `dicks-drive-in`): building outlines, streets, and trees are from the City of Seattle's open map data. Some building details are from OpenStreetMap contributors.
-- Helsinki (`helsinki-cathedral`, `annankatu-24`, `helsingin-pystygrilli`): outlines, streets, and building details are from OpenStreetMap contributors, under the Open Database License 1.0.
+- Seattle (`spaceNeedle`, `pikePlaceMarket`, `smithTower`, `dicksDriveIn`): building outlines, streets, and trees are from the City of Seattle's open map data. Some building details are from OpenStreetMap contributors.
+- Helsinki (`helsinkiCathedral`, `annankatu24`, `helsinginPystygrilli`): outlines, streets, and building details are from OpenStreetMap contributors, under the Open Database License 1.0.
+- Any other place: [Overture Maps](https://docs.overturemaps.org/attribution/) data, which includes OpenStreetMap, under the Open Database License 1.0. It is read when the place is made and is not included in the package. `docs/images/eiffel-tower.webp` was made this way.
 
-Code turns the map data into clay shapes. No photo, image generator, or 3D generation service is used. The Space Needle's legs, saucer, and spire and the Pike Place Market sign are shaped by hand. Windows, doors, people, cars, and some colors are illustrative, and proportions are exaggerated. Place names and signs belong to their owners, who do not endorse this project. Keep the map credit with these pictures when you share them.
+No photo, image generator, or 3D generation service is used. The Space Needle's legs, saucer, and spire and the Pike Place Market sign are shaped by hand. Windows, doors, people, cars, and some colors are illustrative, and proportions are exaggerated. Place names and signs belong to their owners, who do not endorse this project. Keep the map credit with these places and pictures when you show or share them.
 
 ## Libraries and fonts
 
-- `frontend/vendor/three/`: Three.js 0.160.1 and GLTFLoader helpers, MIT. See the included `LICENSE` and `README.md`.
+- Three.js, MIT: a peer dependency of the package. `frontend/vendor/three/` holds version 0.160.1 and GLTFLoader for the example pages only. See the included `LICENSE` and `README.md`.
+- `frontend/lib/clay/built/`: contains meshoptimizer, polyclip-ts, PMTiles, vector-tile, pbf, and their dependencies, plus letter outlines from Bagel Fat One (SIL Open Font License). `LICENSES.txt` in that folder has every license text.
 - `frontend/fonts/dm-sans-*.ttf`: DM Sans, used by the demo. See `OFL-dm-sans.txt`. The reusable viewer inherits the host app's styling.
 
 The project's original code is MIT licensed; see `LICENSE`. Third-party licenses remain in force. Generated artwork and map sculptures are not represented as verified architectural scans.
