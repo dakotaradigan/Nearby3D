@@ -12,7 +12,7 @@ const clay = await createClayPlace({
 });
 ```
 
-The model fills a container that has a height. In a container without a height it is a square as wide as the container. No CSS file is needed.
+The model fills a container that has a height. In a container without a height it is a square as wide as the container. No CSS file is needed. Three.js 0.160 or newer is a peer dependency: npm adds it, or uses the copy that your app has.
 
 All of the work runs in the browser. There is no API key, no server of your own, and no cost per model.
 
