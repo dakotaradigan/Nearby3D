@@ -121,8 +121,11 @@ const OLD = (t) => {
 const MONUMENT = /cathedral|basilica|courthouse|townhall|museum|theatre|palace|parliament/;
 
 const STOREY = { house: 2.9, apartments: 3.1, shop: 3.8, office: 3.7, church: 4.2, public: 4, industrial: 4.2 };
-/** look: a look card (see look.mjs). stamp: press the coordinates into the back of the base. Off by default, since the building may be someone's home. */
-export function build(place, { name, font, slab = '#c96f4a', look = null, stamp = false } = {}) {
+/**
+ * look: a look card (see look.js). paint: a look card of which only the colors count, for a building that keeps the shape the map gives it piece by piece.
+ * stamp: press the coordinates into the back of the base. Off by default, since the building may be someone's home.
+ */
+export function build(place, { name, font, slab = '#c96f4a', look = null, paint = null, stamp = false } = {}) {
   if (look) {
     const flat = !look.roof || look.roof.form === 'flat',
       fl = Math.max(1, look.floors || 2),
@@ -372,11 +375,14 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, stamp 
   const slim = top / R,
     tall = !crafted ? 0 : place.hand === 'needle' ? (2.16 * top) / 184.4 : slim > 1.3 ? Math.min(2.1, 1.19 + (slim - 1.3) * 0.55) : 0;
   const S = tall ? tall / top : clamp(hs * R, 1.05, 1.75) / R;
-  const wallC = clayify(tags['building:colour']) || rand.pick(PAL.wall[type] || PAL.wall.yes),
-    roofC = clayify(tags['roof:colour']) || (kiosk ? PAL.trim : rand.pick(PAL.roof));
-  if (!look)
+  const ownWall = clayify(paint?.wall?.color),
+    ownRoof = clayify(paint?.roof?.color),
+    wallC = ownWall || clayify(tags['building:colour']) || rand.pick(PAL.wall[type] || PAL.wall.yes),
+    roofC = ownRoof || clayify(tags['roof:colour']) || (kiosk ? PAL.trim : rand.pick(PAL.roof));
+  if (paint) real.push('The changes you made');
+  if (!look && !(ownWall && ownRoof))
     (tags['building:colour'] || place.parts.some((p) => p.tags['building:colour']) ? real : guess).push(
-      'Wall and roof colours' + (tags['building:colour'] ? ', softened a little' : ''),
+      'Wall and roof colors' + (tags['building:colour'] ? ', softened a little' : ''),
     );
   guess.push(
     tall
@@ -942,7 +948,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, stamp 
       }
     });
   });
-  if (nb.length) real.push(`${nb.length} neighbour building${nb.length > 1 ? 's' : ''}, shown lower and in plain clay`);
+  if (nb.length) real.push(`${nb.length} neighbor building${nb.length > 1 ? 's' : ''}, shown lower and in plain clay`);
 
   // ---------- hero meshes ----------
   const solid = (v, h) => {
@@ -975,8 +981,8 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, stamp 
   if (!look)
     vols.forEach((v, i) => {
       const t = v.tags,
-        w = clayify(t['building:colour']) || wallC,
-        rc = clayify(t['roof:colour']) || (v.roof === 'flat' ? null : roofC),
+        w = (!v.tiny && ownWall) || clayify(t['building:colour']) || wallC,
+        rc = (!v.tiny && ownRoof) || clayify(t['roof:colour']) || (v.roof === 'flat' ? null : roofC),
         gold = /gold/.test(t['building:material'] || ''),
         st = { stage: 5, order: i };
       if (v.tiny) {
@@ -1264,7 +1270,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, stamp 
       A = Math.atan2(e.N[0], e.N[1]),
       y = G + (monument ? 0.05 : 0.012) + h,
       o = { stage: 7, order: -1 + i * 0.1 },
-      dc = rng(place.id + 'd').pick(PAL.door),
+      dc = clayify(paint?.door?.color) || rng(place.id + 'd').pick(PAL.door),
       ar = old;
     taken.push({ e, u, w: w + 0.035, y: G + fl0 + 0.05 });
     const b = [-w - 0.04, -h - 0.03, -0.035, w + 0.04, h + 0.04, 0.05];
@@ -1782,7 +1788,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, stamp 
   if (!look)
     for (const v of vols) {
       if (v.tiny || kiosk || (crafted && place.hand === 'needle')) continue;
-      const col = (clayify(v.tags['building:colour']) || wallC) === '#f6ecdb' ? '#dcc49c' : PAL.trim;
+      const col = (ownWall || clayify(v.tags['building:colour']) || wallC) === '#f6ecdb' ? '#dcc49c' : PAL.trim;
       for (const r of runs(v)) {
         let pts = [];
         const tall = (church && !v.main) || r.closed;
@@ -2005,7 +2011,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, stamp 
     spotsT.push(m.door);
     {
       const from = look.sources || { [look.from]: true },
-        what = 'Colours, roof, windows and door';
+        what = 'Colors, roof, windows and door';
       (from.photo ? real : guess).push(from.photo ? what + ', from the photo' : what);
       if (from.person) real.push('The changes you made');
     }

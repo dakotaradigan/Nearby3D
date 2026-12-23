@@ -5,7 +5,7 @@ import { VectorTile } from '@mapbox/vector-tile';
 import { PbfReader as Pbf } from 'pbf';
 
 export const Z = 14;
-const ZOOM = { buildings: 14, transportation: 14, places: 14, base: 13, addresses: 14 };
+const ZOOM = { buildings: 14, transportation: 14, places: 14, base: 13, addresses: 14, divisions: 12 };
 const M = 20037508.342789244;
 
 export const toWorld = (lat, lon) => [(lon + 180) / 360, (1 - Math.asinh(Math.tan((lat * Math.PI) / 180)) / Math.PI) / 2];
@@ -22,33 +22,38 @@ const decode = (data, name) => {
 };
 
 /**
- * A tile source has one method: layer(theme, x, y, name) -> { extent, features: [{ type, props, geom }] }.
- * This one reads Overture's own files. A page that may not call other hosts can bring a source of its own.
+ * A tile source has one method: layer(theme, x, y, name, z) -> { extent, features: [{ type, props, geom }] }.
+ * `z` defaults to the finest zoom of the theme. This one reads Overture's own files. A page that may not call other hosts can bring a source of its own.
  * @param base where the .pmtiles files live: Overture's bucket (see `newest`) or your own copy
  */
 export function overture(base) {
   const files = {},
     tiles = new Map(),
     layers = new Map(),
+    // keeps the last few, so a long walk over the map does not fill the memory of a phone
     once = (map, key, make) => {
-      if (!map.has(key))
-        map.set(
-          key,
-          make().catch((e) => {
-            map.delete(key);
-            throw e;
-          }),
-        );
-      return map.get(key);
+      const made =
+        map.get(key) ||
+        make().catch((e) => {
+          map.delete(key);
+          throw e;
+        });
+      map.delete(key);
+      map.set(key, made);
+      if (map.size > 32) map.delete(map.keys().next().value);
+      return made;
     };
   const file = (theme) => (files[theme] ||= new PMTiles(`${base}/${theme}.pmtiles`));
-  const tile = (theme, x, y) =>
-    once(tiles, `${theme}/${x}/${y}`, () =>
+  const tile = (theme, x, y, z) =>
+    once(tiles, `${theme}/${z}/${x}/${y}`, () =>
       file(theme)
-        .getZxy(ZOOM[theme], x, y)
+        .getZxy(z, x, y)
         .then((r) => r && new Uint8Array(r.data)),
     );
-  return { layer: (theme, x, y, name) => once(layers, `${theme}/${x}/${y}/${name}`, () => tile(theme, x, y).then((d) => decode(d, name))) };
+  return {
+    layer: (theme, x, y, name, z = ZOOM[theme]) =>
+      once(layers, `${theme}/${z}/${x}/${y}/${name}`, () => tile(theme, x, y, z).then((d) => decode(d, name))),
+  };
 }
 
 const BUCKET = 'https://overturemaps-extras-us-west-2.s3.amazonaws.com';

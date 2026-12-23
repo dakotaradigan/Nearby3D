@@ -1,5 +1,6 @@
 // Real places as little clay mementos. See docs/clay.md.
-import { ask } from './client.js';
+import { address, ask } from './client.js';
+export { createClayMap, findTowns } from './map.js';
 
 /** Turn what a developer passes in into an order for the maker. */
 function order({ place, latitude, longitude, accuracy, heading, building, name, look, paper, base, tiles }) {
@@ -7,14 +8,15 @@ function order({ place, latitude, longitude, accuracy, heading, building, name, 
     throw new TypeError('Nearby3D needs a place: pass latitude and longitude, or a ready-made place from "nearby3d/places".');
   return { place, latitude, longitude, accuracy, heading, building, name, look, paper, base, tiles: address(tiles) };
 }
-// the maker runs in a worker that has no address of its own, so a path must become a full address first
-const address = (tiles) => tiles && (typeof document === 'undefined' ? String(tiles) : new URL(tiles, document.baseURI).href);
+
+/** Add the map data that an order still needs. */
+const gather = async (order, signal) => (order.place ? order : { ...order, place: await ask({ collect: order }, signal) });
 
 /** Mold in the background. `shape` resolves first, `light` a little later. */
 function mold(options, signal) {
   let stands;
   const shape = new Promise((ok) => (stands = ok)),
-    light = ask({ mold: order(options) }, signal, stands);
+    light = gather(order(options), signal).then((all) => ask({ mold: all }, signal, stands));
   const made = { options, lit: false, shape: Promise.race([shape, light.then(() => shape)]), light };
   light.then(
     () => (made.lit = true),
@@ -29,6 +31,8 @@ const clay = (info, extra) => ({
   place: info.place,
   credit: info.credit,
   facts: info.facts,
+  look: info.look,
+  mapped: info.mapped,
   paper: info.paper,
   base: info.base,
   ...extra,
@@ -62,6 +66,7 @@ export async function createClayPlace({
   label,
   animate = true,
   zoom = false,
+  margin,
   credit = true,
   onState = () => {},
   signal,
@@ -104,12 +109,14 @@ export async function createClayPlace({
     job = null,
     current = null,
     made = null,
+    seen = null,
     over = false;
   const say = (status, message, error) => onState({ status, message, ...(error && { error }) });
   try {
     table = createTable(canvas, {
       animate,
       zoom,
+      margin,
       onSettled() {
         say('ready', `${current.name || 'The place'} is ready.`);
       },
@@ -139,18 +146,19 @@ export async function createClayPlace({
     if (over) throw new Error('This clay place was removed.');
     order(options);
     job?.abort(new DOMException('Another place came first.', 'AbortError'));
-    const mine = ++turn,
+    const again = !!current && options.place === current.place && table.shown === seen,
+      mine = ++turn,
       stop = (job = new AbortController()),
       making = mold(options, stop.signal);
     say('molding', options.place ? 'Molding the clay.' : 'Reading the map and molding the clay.');
-    table.scoop({ paper: options.paper || options.place?.paper, base: options.base || options.place?.base });
+    if (!again) table.scoop({ paper: options.paper || options.place?.paper, base: options.base || options.place?.base });
     let shape;
     try {
       shape = await making.shape;
     } catch (e) {
       if (mine === turn && !over && e.name !== 'AbortError') {
         const last = table.shown;
-        if (last) {
+        if (last && !again) {
           table.show(last); // put the last place back. If its soft light was cut off, work on that again
           if (!made.lit) warm(last, mold(made.options, (job = new AbortController()).signal));
         }
@@ -162,7 +170,8 @@ export async function createClayPlace({
     const memento = makeMemento(shape.info, shape.mesh);
     current = clay(shape.info);
     say('sculpting', `Sculpting ${current.name || 'the place'}.`);
-    table.show(memento);
+    table.show(memento, again);
+    seen = memento;
     warm(memento, making);
     canvas.setAttribute('aria-label', options.label || label || `A clay model of ${current.name || 'a building'} that you can spin`);
     credits.replaceChildren(
@@ -187,6 +196,8 @@ export async function createClayPlace({
     show,
     /** Turn the model, in radians. */
     turn: (yaw, pitch = 0) => table.turn(yaw, pitch),
+    /** Keep this much room free, in pixels, for words and buttons that lie over the clay. */
+    setMargin: (margin) => table.setMargin(margin),
     /** A picture to share, as a Blob. */
     async toImage(options) {
       await made?.light;

@@ -240,7 +240,8 @@ export function makeMemento(info, { pos, nrm, id, idx, pieces: P }, light) {
   const birth = [],
     dur = [];
   let start = 0,
-    seconds = 0;
+    seconds = 0,
+    walls = 0;
   for (const s in by) {
     const l = by[s],
       a = Math.min(...l.map((q) => q[0])),
@@ -248,6 +249,7 @@ export function makeMemento(info, { pos, nrm, id, idx, pieces: P }, light) {
       [gap, len, d] = STAGES[s],
       t0 = (start += gap);
     seconds = t0 + len + d;
+    if (+s === 5) walls = t0;
     for (const [q, i] of l) {
       birth[i] = t0 + (b > a ? (q - a) / (b - a) : 0) * len;
       dur[i] = d;
@@ -269,6 +271,7 @@ export function makeMemento(info, { pos, nrm, id, idx, pieces: P }, light) {
     geometry: g,
     pieces: t,
     seconds: seconds + 0.3,
+    walls, // when the ground is ready and the walls start
     top: Math.max(...P.map((p) => p[5][1] + p[6][1])),
     dispose() {
       g.dispose();
@@ -420,7 +423,6 @@ s/=w;vec2 v=(u-.5);s*=1.-dot(v,v)*.34;s+=(fract(sin(dot(gl_FragCoord.xy+seed,vec
     this.yaw = 0;
     this.pitch = 0.42;
     this.zoom = 1;
-    this.lift = 0;
   }
   set(m) {
     this.memento = m;
@@ -446,11 +448,14 @@ s/=w;vec2 v=(u-.5);s*=1.-dot(v,v)*.34;s+=(fract(sin(dot(gl_FragCoord.xy+seed,vec
     for (let i = 0; i < l.length; i++) l[i] += (to[i] - l[i]) * k;
     a.needsUpdate = true;
   }
-  /** @param room how much of the height to keep free around the clay, 0 to 1 */
-  resize(w, h, dpr, room = 0.08) {
+  /** @param margin pixels to keep free around the clay */
+  resize(w, h, dpr, { top = 0, right = 0, bottom = 0, left = 0 } = {}) {
     this.w = w;
     this.h = h;
-    this.room = room;
+    this.room = Math.min(0.68, 0.08 + (top + bottom) / h);
+    this.wide = Math.max(0.3, 1 - (left + right) / w);
+    this.lift = (bottom - top) / h / 2;
+    this.shift = (right - left) / w / 2;
     this.renderer.setPixelRatio(1);
     this.renderer.setSize((w * dpr) | 0, (h * dpr) | 0, false);
     this.dpr = dpr;
@@ -472,10 +477,10 @@ s/=w;vec2 v=(u-.5);s*=1.-dot(v,v)*.34;s+=(fract(sin(dot(gl_FragCoord.xy+seed,vec
       cy = Math.max(0.02, top * 0.5 - 0.29) + (this.look = Math.max(-reach * 0.8, Math.min(reach, this.look || 0)));
     // keep the whole slab in frame on a tall phone and on a wide window
     const half = Math.tan((cam.fov * Math.PI) / 360),
-      dist = (Math.max(1.05 / (half * asp), (0.36 + top * 0.47) / (half * (1 - this.room))) + 0.5) * this.zoom;
+      dist = (Math.max(1.05 / (half * asp * this.wide), (0.36 + top * 0.47) / (half * (1 - this.room))) + 0.5) * this.zoom;
     cam.position.set(0, Math.sin(this.pitch) * dist + cy, Math.cos(this.pitch) * dist);
     cam.lookAt(0, cy, 0);
-    cam.setViewOffset(this.w, this.h, 0, this.h * this.lift, this.w, this.h);
+    cam.setViewOffset(this.w, this.h, this.w * this.shift, this.h * this.lift, this.w, this.h);
     cam.updateMatrixWorld();
     cam.updateProjectionMatrix();
     U.uEye.value.copy(cam.position);

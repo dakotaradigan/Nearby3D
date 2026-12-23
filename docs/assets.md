@@ -18,12 +18,19 @@ Downloaded GLBs retain OpenStreetMap attribution and metadata describing the pla
 - Helsinki (`helsinkiCathedral`, `annankatu24`, `helsinginPystygrilli`): outlines, streets, and building details are from OpenStreetMap contributors, under the Open Database License 1.0.
 - Any other place: [Overture Maps](https://docs.overturemaps.org/attribution/) data, which includes OpenStreetMap, under the Open Database License 1.0. It is read when the place is made and is not included in the package. `docs/images/eiffel-tower.webp` was made this way.
 
+`frontend/lib/clay/world.js` is made by `scripts/build-world.mjs`, for the map of the whole world:
+
+- Coasts: [Natural Earth](https://www.naturalearthdata.com/) 1:50m land, in the public domain, through the `world-atlas` package.
+- Towns with 30,000 people or more: [GeoNames](https://www.geonames.org/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), through the `all-the-cities` package. Only names, regions, and rounded positions are kept. Keep the GeoNames credit with the map.
+
+`frontend/places/` holds small versions of the seven pictures, for the demo's buttons.
+
 No photo, image generator, or 3D generation service is used. The Space Needle's legs, saucer, and spire and the Pike Place Market sign are shaped by hand. Windows, doors, people, cars, and some colors are illustrative, and proportions are exaggerated. Place names and signs belong to their owners, who do not endorse this project. Keep the map credit with these places and pictures when you show or share them.
 
 ## Libraries and fonts
 
 - Three.js, MIT: a peer dependency of the package. `frontend/vendor/three/` holds version 0.160.1 and GLTFLoader for the example pages only. See the included `LICENSE` and `README.md`.
 - `frontend/lib/clay/built/`: contains meshoptimizer, polyclip-ts, PMTiles, vector-tile, pbf, and their dependencies, plus letter outlines from Bagel Fat One (SIL Open Font License). `LICENSES.txt` in that folder has every license text.
-- `frontend/fonts/dm-sans-*.ttf`: DM Sans, used by the demo. See `OFL-dm-sans.txt`. The reusable viewer inherits the host app's styling.
+- `frontend/fonts/`: DM Sans and Bagel Fat One, used by the demo, under the SIL Open Font License. See `OFL-dm-sans.txt` and `OFL-bagel-fat-one.txt`. The reusable viewer inherits the host app's styling.
 
 The project's original code is MIT licensed; see `LICENSE`. Third-party licenses remain in force. Generated artwork and map sculptures are not represented as verified architectural scans.

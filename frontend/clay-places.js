@@ -1,66 +1,265 @@
-/* The example app's home page. It uses only the package's public functions. */
-import { createClayPlace, createLocationTracker, findBuildings } from "./lib/index.js";
+/* The example app's home page: a clay map of the world, and the building that you pick on it. It uses only the package's public functions. */
+import { createClayMap, createClayPlace, findTowns } from "./lib/clay/index.js";
 import { annankatu24, dicksDriveIn, helsinginPystygrilli, helsinkiCathedral, pikePlaceMarket, smithTower, spaceNeedle } from "./lib/clay/places.js";
+import { createLocationTracker, isLocationSupported } from "./lib/location.js";
+
+const READY = [
+  [spaceNeedle, "space-needle", "Seattle"],
+  [helsinkiCathedral, "helsinki-cathedral", "Helsinki"],
+  [pikePlaceMarket, "pike-place-market", "Seattle"],
+  [annankatu24, "annankatu-24", "Helsinki"],
+  [smithTower, "smith-tower", "Seattle"],
+  [helsinginPystygrilli, "helsingin-pystygrilli", "Helsinki"],
+  [dicksDriveIn, "dicks-drive-in", "Seattle"],
+];
 
 const $ = id => document.getElementById(id);
-const status = $("clay-status"), near = $("clay-near"), nearChoices = $("clay-near-choices"), saves = [$("clay-picture"), $("clay-model")];
-let view;
+const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids); return node; };
 
-function button(text, run) {
-  const node = Object.assign(document.createElement("button"), { type: "button", textContent: text });
-  node.onclick = run;
-  return node;
-}
+// ---------- the clay ----------
+let view, shown = null; // shown: { about, own, look, words }
 
-async function show(options, pressed) {
-  for (const node of document.querySelectorAll(".clay-row [aria-pressed]")) node.setAttribute("aria-pressed", String(node === pressed));
-  saves.forEach(save => { save.disabled = true; });
+/** Put a place on the table. `about` is the line below its name. */
+async function show(options, { about, own = null, key = "" }) {
+  for (const node of $("picks").children) node.setAttribute("aria-pressed", String(node.dataset.key === key));
+  $("name").textContent = options.name || options.place?.name || "Your building";
+  $("line").textContent = "Molding the clay.";
+  $("hint").className = "";
+  document.body.className = "molding";
+  $("credit").replaceChildren();
   try {
     if (view) await view.show(options);
-    else view = await createClayPlace({ container: "#clay", ...options, onState: state => { status.textContent = state.message; } });
+    else view = await createClayPlace({ container: "#view", zoom: true, credit: false, margin: clayMargin(), onState, ...options });
   } catch (error) {
-    if (error.name !== "AbortError") status.textContent = error.message;
+    if (error.name === "AbortError") return;
+    if (view?.current && shown) label(); // the last place is still on the table
+    $("line").textContent = error.message;
     return;
   }
-  saves.forEach(save => { save.disabled = false; });
-  const { fromMap, guessed, byHand } = view.current.facts;
-  $("clay-facts").replaceChildren(...[["From the map", fromMap], ["Guessed", guessed], ["Made by hand", byHand]].flatMap(([title, list]) => list.length
-    ? [Object.assign(document.createElement("dt"), { textContent: title }), ...list.map(text => Object.assign(document.createElement("dd"), { textContent: text }))] : []));
+  shown = { about, own, look: {} };
+  label();
+}
+function onState({ status }) {
+  if (status === "ready") $("hint").className = "on";
+}
+function label() {
+  const { current } = view, guessed = current.facts.guessed.some(fact => /colors/i.test(fact));
+  const from = !current.mapped ? "The outline comes from the map. The rest is a guess that you can fix."
+    : guessed ? "The shape comes from the map. The colors are a guess." : "The shape and the colors come from the map.";
+  $("name").textContent = current.place.name || "Your building";
+  $("line").textContent = shown.about || from;
+  document.body.className = "";
+  $("wrong").hidden = !shown.own;
+  $("credit").replaceChildren(...current.credit.flatMap(({ text, url }, i) => [i ? ", " : "", el("a", { href: url, textContent: text.replace(" contributors", "") })]));
 }
 
-const choices = [spaceNeedle, pikePlaceMarket, smithTower, dicksDriveIn, helsinkiCathedral, annankatu24, helsinginPystygrilli].map(place => {
-  const node = button(place.name, () => { nearChoices.hidden = true; show({ place }, node); });
-  node.setAttribute("aria-pressed", "false");
+$("picks").append(...READY.map(([place, picture, city]) => {
+  const node = el("button", { type: "button", className: "pick", onclick: () => show({ place }, { about: `${city}. One of seven ready-made places.`, key: picture }) },
+    el("img", { src: `./places/${picture}.webp`, alt: "", width: 60, height: 60 }));
+  node.dataset.key = picture;
+  node.setAttribute("aria-label", `${place.name}, ${city}`);
   return node;
-});
-$("clay-choices").append(...choices);
+}));
+
+// The clay and the map fill the window. They keep clear of the words and buttons that lie over them.
+const box = id => $(id).getBoundingClientRect();
+const clayMargin = () => {
+  const side = !$("fixer").hidden && innerWidth >= 980;
+  return { top: box("title").bottom, bottom: side ? 20 : innerHeight - box($("fixer").hidden ? "foot" : "fix").top, right: side ? 364 : 0 };
+};
+const mapMargin = () => {
+  const zoom = box("zoom"), wide = innerWidth >= 980;
+  return { top: wide ? 0 : box("asking").bottom, bottom: innerHeight - box("findfoot").top, left: wide ? 424 : 0, avoid: [[zoom.left, zoom.top, zoom.right, zoom.bottom]] };
+};
+const layout = () => { if ($("find").hidden) view?.setMargin(clayMargin()); else map?.setMargin(mapMargin()); };
+const sizes = new ResizeObserver(layout);
+for (const id of ["title", "foot", "fixer", "asking", "findfoot"]) sizes.observe($(id));
+addEventListener("resize", layout);
+
+// ---------- the map ----------
+let map = null, spot = null;
+async function openMap() {
+  $("find").hidden = false;
+  $("clay").hidden = true;
+  if (!map) try {
+    map = await createClayMap({ container: "#street", credit: false, margin: mapMargin(), onState: onMap });
+  } catch (error) {
+    console.error(error);
+    $("askline").textContent = "The map did not open. Load the page again.";
+    return;
+  }
+  layout();
+}
+function closeMap() {
+  $("find").hidden = true;
+  $("clay").hidden = false;
+  layout();
+}
+function onMap({ status, message, position, buildings, chosen }) {
+  spot = { position, buildings, chosen };
+  $("askline").textContent = message;
+  if (status === "error" && buildings.length) return;
+  const found = status === "found", first = found && $("card").hidden;
+  $("card").hidden = !found;
+  $("start").hidden = $("search").hidden = found;
+  $("ask").textContent = found ? "Found it" : "Where are you?";
+  if (found) drawChoices();
+  if (first) $("is").focus({ preventScroll: true });
+}
+function drawChoices() {
+  $("who").replaceChildren(...spot.buildings.map((building, i) => {
+    const { id, name, distance, height, outline } = building;
+    const node = el("button", { type: "button", onclick: () => map.choose(id) }, plan(outline), `${i + 1}. ${name || (i ? "Next one" : "Closest")}`,
+      el("span", { textContent: distance < 1 ? "You are in it" : `${distance} m away${height ? `, ${Math.round(height)} m tall` : ""}` }));
+    node.setAttribute("aria-pressed", String(building === spot.chosen));
+    return node;
+  }));
+}
+/** The outline of a building, as a small picture. */
+function plan(outline) {
+  const points = outline.flatMap(polygon => polygon[0]), low = [0, 1].map(k => Math.min(...points.map(p => p[k]))), high = [0, 1].map(k => Math.max(...points.map(p => p[k])));
+  const size = Math.max(high[0] - low[0], high[1] - low[1]) * 1.1 || 1, middle = [0, 1].map(k => (low[k] + high[k]) / 2);
+  const make = (tag, attributes) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v); return node; };
+  const svg = make("svg", { viewBox: "-.5 -.5 1 1", "aria-hidden": "true" });
+  svg.append(make("path", { "fill-rule": "evenodd", d: outline.flat().map(ring => `M${ring.map(([x, y]) => `${((x - middle[0]) / size).toFixed(3)} ${((middle[1] - y) / size).toFixed(3)}`).join("L")}Z`).join("") }));
+  return svg;
+}
+function reset() {
+  map?.clear();
+  $("card").hidden = true;
+  $("start").hidden = $("search").hidden = false;
+  $("ask").textContent = "Where are you?";
+  $("askline").textContent = "Use your location, type a town, or tap the map.";
+}
 
 const location = createLocationTracker({
-  maxAccuracy: 100,
-  onError: ({ message }) => { status.textContent = message; near.disabled = false; },
-  async onLocation({ latitude, longitude, accuracy }) {
-    try {
-      const { buildings } = await findBuildings({ latitude, longitude, accuracy, limit: 3 });
-      if (!buildings.length) throw new Error("The map shows no building near you.");
-      nearChoices.replaceChildren(...buildings.map((building, i) => {
-        const node = button(building.name || (i ? `Building ${building.distance} m away` : "Closest building"), () => show({ latitude, longitude, building: building.id }, node));
-        node.setAttribute("aria-pressed", String(i === 0));
-        return node;
-      }));
-      nearChoices.hidden = false;
-      nearChoices.firstChild.click();
-    } catch (error) { status.textContent = error.message; }
-    near.disabled = false;
+  onLocation(position) { $("gps").disabled = false; map.stand(position); },
+  onError({ code, message }) {
+    $("gps").disabled = false;
+    $("askline").textContent = code === 1 || code === "blocked" ? "This page may not see your location. Type your town, or tap the map." : `${message}`;
   },
 });
-near.onclick = () => { near.disabled = true; status.textContent = "Finding the buildings near you."; location.locate(); };
+$("gps").hidden = !isLocationSupported();
+$("gps").onclick = () => { if (!map) return; $("gps").disabled = true; $("askline").textContent = "Finding you."; location.locate(); };
 
-function save(blob, ending) {
-  const link = Object.assign(document.createElement("a"), { href: URL.createObjectURL(blob), download: `${view.current.name || "clay-place"}.${ending}` });
-  link.click();
-  setTimeout(() => URL.revokeObjectURL(link.href), 1000);
+let typed = 0;
+async function search() {
+  const mine = ++typed, text = $("town").value.trim(), list = text ? await findTowns(text, { limit: 5 }) : [];
+  if (mine !== typed) return;
+  $("towns").hidden = !text;
+  $("towns").replaceChildren(...list.map(town => el("button", { type: "button", onclick: () => visit(town) }, town.name, el("span", { textContent: `, ${town.state ? `${town.state}, ` : ""}${town.country}` }))));
+  if (text && !list.length) $("towns").append(el("p", { textContent: "No town of 30,000 people or more has this name. Try a larger one close by." }));
 }
-$("clay-picture").onclick = async () => save(await view.toImage(), "png");
-$("clay-model").onclick = async () => save(new Blob([await view.toGLB()], { type: "model/gltf-binary" }), "glb");
+function visit(town) {
+  $("town").value = "";
+  $("towns").hidden = true;
+  $("town").blur();
+  map?.go({ ...town, across: 1600 });
+  $("askline").textContent = `${town.name}. Tap the building that you want.`;
+}
+$("town").oninput = search;
+$("town").onkeydown = event => {
+  if (event.key === "Enter") $("towns").querySelector("button")?.click();
+  if (event.key === "Escape") { $("town").value = ""; search(); }
+};
 
-show({ place: spaceNeedle }, choices[0]);
+$("mine").onclick = openMap;
+$("back").onclick = () => { closeMap(); $("mine").focus(); };
+$("again").onclick = reset;
+$("in").onclick = () => map?.zoom(2);
+$("out").onclick = () => map?.zoom(1 / 2);
+$("globe").onclick = () => { reset(); map?.goHome(); };
+$("take").onclick = () => {
+  const { position, chosen } = spot;
+  closeMap();
+  reset();
+  show({ ...position, building: chosen.id, name: chosen.name || undefined }, { own: chosen.id });
+};
+
+// ---------- fix the look ----------
+const WALLS = ["#a34a3a", "#d9b36a", "#f2ead9", "#8fa7a0", "#5c6470", "#33231d", "#6f8a4e", "#86a9c4", "#dd8f78"];
+const ROOFS = ["#54505a", "#8a5a4a", "#a79f98", "#4f6b57", "#b5533c", "#3f3a3a"];
+const DOORS = ["#b3262b", "#2c6e6a", "#4d5f94", "#4a332a", "#ffffff", "#e8a838"];
+// [title, choices, how the building is now, what a choice changes, does it change the shape?]
+const SETS = [
+  ["Walls", WALLS, look => look.wall?.color, color => ({ wall: { color } })],
+  ["Roof color", ROOFS, look => look.roof?.color, color => ({ roof: { color } })],
+  ["Front door", DOORS, look => look.door?.color, color => ({ door: { color } })],
+  ["Roof shape", { flat: "Flat", gable: "Pointed", hip: "Four slopes", gambrel: "Barn", mansard: "Steep sides", shed: "One slope" }, look => look.roof?.form, form => ({ roof: { form } }), true],
+  ["Floors", [1, 2, 3, 4, 5, 6, 8, 12], look => Math.round(look.floors), floors => ({ floors }), true],
+  ["Porch", { none: "None", portico: "Over the door", full: "Whole front" }, look => look.porch?.kind || "none", kind => ({ porch: { kind, columns: kind === "full" ? 4 : 2, width: kind === "full" ? 1 : .36, color: "#fbf1df" } }), true],
+];
+function drawSets() {
+  const { look, mapped } = view.current, own = shown.look;
+  $("sets").replaceChildren(...SETS.filter(([, , , , shape]) => !shape || !mapped).map(([title, list, get, change]) => {
+    const colors = typeof list[0] === "string", now = mapped && colors ? get(own) : get(look), chips = el("div", { className: "chips" });
+    const choices = !Array.isArray(list) ? Object.entries(list) : (now === undefined || list.includes(now) ? list : colors ? [now, ...list] : [...list, now].sort((a, b) => a - b)).map(value => [value, value]);
+    chips.setAttribute("role", "group");
+    chips.setAttribute("aria-label", title);
+    chips.append(...choices.map(([value, text]) => {
+      const node = el("button", { type: "button", className: colors ? "c" : "", textContent: colors ? "" : text });
+      if (colors) { node.style.setProperty("--c", value); node.setAttribute("aria-label", value); }
+      node.setAttribute("aria-pressed", String(value === now));
+      node.onclick = () => {
+        const next = change(value);
+        for (const key in next) own[key] = typeof next[key] === "object" ? { ...own[key], ...next[key] } : next[key];
+        for (const other of chips.children) other.setAttribute("aria-pressed", String(other === node));
+        rework();
+      };
+      return node;
+    }));
+    return el("div", { className: "set" }, el("b", { textContent: title }), chips);
+  }));
+}
+let later = 0;
+/** The same building with another look. The base and its color stay. */
+function rework() {
+  clearTimeout(later);
+  later = setTimeout(async () => {
+    const { place, paper, base } = view.current, { look, words } = shown;
+    try { await view.show({ place, paper, base, look, name: words }); label(); }
+    catch (error) { if (error.name !== "AbortError") $("line").textContent = error.message; }
+  }, 200);
+}
+$("wrong").onclick = () => {
+  drawSets();
+  $("words").value = shown.words ?? view.current.name;
+  $("foot").hidden = true;
+  $("fixer").hidden = false;
+  $("fixh").focus();
+  layout();
+};
+$("done").onclick = () => { $("fixer").hidden = true; $("foot").hidden = false; layout(); $("wrong").focus(); };
+$("words").onchange = () => { shown.words = $("words").value.trim(); rework(); };
+
+// ---------- keep it ----------
+function save(file) {
+  const link = el("a", { href: URL.createObjectURL(file), download: file.name });
+  link.click();
+  setTimeout(() => URL.revokeObjectURL(link.href), 60000);
+}
+const fileName = ending => `${$("name").textContent.normalize("NFD").replace(/[^\w' -]+/g, "").trim() || "clay place"}.${ending}`;
+/** While `run` works, the button waits. */
+const working = (id, run) => { $(id).onclick = async () => { $(id).disabled = true; try { await run(); } catch (error) { if (error.name !== "AbortError") $("line").textContent = "That did not work. Try again."; } $(id).disabled = false; }; };
+working("picture", async () => {
+  const blob = await view.toImage({ width: 1200, height: 1500 }), file = new File([blob], fileName("png"), { type: blob.type });
+  // a phone offers its share sheet, a computer saves the file
+  if (matchMedia("(pointer:coarse)").matches && navigator.canShare?.({ files: [file] })) {
+    try { return await navigator.share({ files: [file], text: "Map data © OpenStreetMap contributors, Overture Maps" }); }
+    catch (error) { if (error.name === "AbortError") return; } // the light took too long for a share sheet, so save it instead
+  }
+  save(file);
+});
+working("model", async () => save(new File([await view.toGLB()], fileName("glb"), { type: "model/gltf-binary" })));
+
+$("real").onclick = () => {
+  const { fromMap, guessed, byHand } = view.current.facts;
+  $("lists").replaceChildren(...[["From the map", fromMap], ["Made by hand", byHand], ["Guessed by the clay maker", guessed]].filter(([, list]) => list.length)
+    .map(([title, list]) => el("section", {}, el("h3", { textContent: title }), el("ul", {}, ...list.map(textContent => el("li", { textContent }))))));
+  $("facts").showModal();
+  $("facth").focus();
+};
+$("close").onclick = () => $("facts").close();
+$("facts").onclick = event => { if (event.target === $("facts")) $("facts").close(); };
+
+$("picks").firstChild.click();

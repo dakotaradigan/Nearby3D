@@ -11,4 +11,17 @@ The Python tests need the packages in `requirements.txt`.
 
 After a change in `frontend/lib/clay/maker`, run `npm run build:clay`. A test fails if the built files are old.
 
+`npm run build:world` makes `frontend/lib/clay/world.js` again, with the coasts and the town names.
+
 `npm run check:live` checks four public-location queries for the [map shapes](integration.md) through lookup, mesh generation, and GLB parsing. It needs network access to the configured map providers.
+
+## Put the demo on a website
+
+The home page of the demo needs no server of its own. GitHub Pages can serve it:
+
+1. Open **Settings > Pages**, and choose **GitHub Actions** as the source.
+2. Open **Actions > Site**, and select **Run workflow**.
+
+The workflow, `.github/workflows/site.yml`, never runs by itself. It publishes the home page and the files that it uses. The older map page and studio need a server, so they are not included.
+
+Any other host works too: copy the same files to a folder on an HTTPS address. Browsers share a location only with HTTPS pages and localhost.

@@ -9,9 +9,10 @@ const ease = (x) => ((x = Math.min(1, Math.max(0, x))), x * x * (3 - 2 * x));
  * @param canvas fills its parent
  * @param animate false shows each place at once, with no sculpting and no drift
  * @param zoom true gives the canvas every gesture. By default a page still scrolls when a finger or a wheel moves up and down
+ * @param margin pixels to keep free around the clay: { top, right, bottom, left }
  * @param onSettled called when a place is sculpted and can be pressed
  */
-export function createTable(canvas, { animate = true, zoom: grab = false, onSettled = () => {} } = {}) {
+export function createTable(canvas, { animate = true, zoom: grab = false, margin = {}, onSettled = () => {} } = {}) {
   const calm = !animate || matchMedia('(prefers-reduced-motion:reduce)').matches,
     stage = new ClayStage(canvas),
     U = stage.U,
@@ -28,6 +29,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, onSett
     coming = null,
     waiting = false, // the next place is still being molded
     warming = null,
+    skip = 0, // seconds of sculpting that a new version of the same place leaves out
     blend = null,
     poke = null,
     dents = 0,
@@ -54,7 +56,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, onSett
     const w = canvas.clientWidth,
       h = canvas.clientHeight;
     if (!w || !h) return;
-    stage.resize(w, h, Math.min(devicePixelRatio || 1, 2) * [1, 0.8, 0.62][coarse]);
+    stage.resize(w, h, Math.min(devicePixelRatio || 1, 2) * [1, 0.8, 0.62][coarse], margin);
     dirty = true;
     wake();
   }
@@ -154,7 +156,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, onSett
     dirty = true;
     onSettled();
   }
-  function place(m) {
+  function place(m, again) {
     if (shown !== m) shown?.dispose();
     shown = m;
     stage.set(m);
@@ -163,17 +165,20 @@ export function createTable(canvas, { animate = true, zoom: grab = false, onSett
     poke = warming = null;
     U.uPoke.value.forEach((p) => (p.w = 0));
     spin = 0;
-    stage.zoom = 1;
-    stage.look = 0;
-    stage.blur = m.info.place.blur;
-    stage.pitch = rest = m.top > 1.8 ? 0.25 : 0.42;
-    stage.yaw = 0;
-    touched = false;
+    skip = again ? m.walls : 0;
     t0 = performance.now();
+    if (!again) {
+      stage.zoom = 1;
+      stage.look = 0;
+      stage.blur = m.info.place.blur;
+      stage.pitch = rest = m.top > 1.8 ? 0.25 : 0.42;
+      stage.yaw = 0;
+      touched = false;
+    }
     if (calm) return settle();
     phase = 'sculpt';
-    U.uTime.value = 0;
-    U.uSlab.value = 0.3;
+    U.uTime.value = skip;
+    U.uSlab.value = again ? 1 : 0.3;
     dirty = true;
   }
   function step(ms) {
@@ -227,6 +232,12 @@ export function createTable(canvas, { animate = true, zoom: grab = false, onSett
         place(coming);
         coming = null;
       }
+    } else if (phase === 'sculpt' && skip) {
+      U.uTime.value = skip + st;
+      if (tick) U.uBoil.value = beat % 64;
+      stage.ball.visible = false;
+      dirty = true;
+      if (skip + t > shown.seconds) settle();
     } else if (phase === 'sculpt') {
       U.uTime.value = st;
       if (tick) U.uBoil.value = beat % 64;
@@ -332,16 +343,19 @@ export function createTable(canvas, { animate = true, zoom: grab = false, onSett
       } else if (phase === 'lump' && base) stage.ballU.value.set(base);
       wake();
     },
-    /** Sculpt `m` as soon as the ball of clay is ready. */
-    show(m) {
+    /** Sculpt `m` as soon as the ball of clay is ready. `again`: the same place with another look, so only the building is worked again. */
+    show(m, again) {
       if (over) return m.dispose();
       if (coming && coming !== shown && coming !== m) coming.dispose();
       coming = m;
       waiting = false;
       paperFrom.copy(U.uPaper.value);
       paperTo.set(m.info.paper);
-      blend = performance.now();
-      if (!shown) stage.ballU.value.set(m.info.base);
+      if (!again || !paperFrom.equals(paperTo)) blend = performance.now();
+      if (again && shown && (phase === 'done' || phase === 'sculpt')) {
+        place(m, true);
+        coming = null;
+      } else if (!shown) stage.ballU.value.set(m.info.base);
       else if (phase === 'done' || phase === 'sculpt') {
         phase = calm ? 'lump' : 'gone';
         t0 = performance.now();
@@ -355,6 +369,10 @@ export function createTable(canvas, { animate = true, zoom: grab = false, onSett
       wake();
     },
     turn: (yaw, pitch) => (turn(yaw, pitch), wake()),
+    setMargin(next) {
+      margin = { ...margin, ...next };
+      resize();
+    },
     /** The last place that was put on the table. */
     get shown() {
       return coming || shown;
@@ -369,7 +387,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, onSett
         paper = U.uPaper.value.clone(),
         ball = stage.ball.visible,
         visible = stage.mesh.visible,
-        size = [stage.w, stage.h, stage.dpr];
+        size = [stage.w, stage.h, stage.dpr, margin];
       if (m !== stage.memento) stage.set(m);
       hide(false);
       stage.ball.visible = false;

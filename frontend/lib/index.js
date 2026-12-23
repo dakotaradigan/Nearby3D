@@ -1,6 +1,6 @@
 import { createClayViewer } from "./viewer.js";
 import { readModelResponse } from "./model-safety.js";
-export { createClayPlace, findBuildings, moldClay } from "./clay/index.js";
+export { createClayMap, createClayPlace, findBuildings, findTowns, moldClay } from "./clay/index.js";
 export { createLocationTracker, getLocationPermission, isLocationSupported } from "./location.js";
 
 /** Mount a viewer for a GLB model without depending on the demo's markup or global names. */
