@@ -1,8 +1,10 @@
 // The look card: a short, plain description of one building. A photo reader writes it, a person can correct it, the clay maker follows it.
+import { area, facing } from './sdf.js';
+
 export const FORMS = ['flat', 'gable', 'hip', 'pyramid', 'gambrel', 'mansard', 'shed', 'butterfly', 'dome'];
 const TYPES = ['house', 'apartments', 'shop', 'office', 'church', 'public', 'industrial', 'other'];
 const MATERIALS = ['siding', 'shingle', 'brick', 'stucco', 'stone', 'concrete', 'glass', 'metal'];
-const GARDEN = ['lawn', 'path', 'bushes', 'hedge', 'flowers', 'trees', 'conifers'];
+const GARDEN = ['lawn', 'path', 'bushes', 'hedge', 'flowers', 'trees', 'conifers', 'flag'];
 
 export const PROMPT = `You look at one photo of a building and fill in a "look card". A program then sculpts the building in clay from your card, so describe what makes THIS building recognisable.
 
@@ -15,7 +17,7 @@ Return only JSON, with this shape. Leave out any key you cannot see. Do not gues
  "wall": {"color": hex, "material": ${JSON.stringify(MATERIALS).replaceAll(',', '|')}, "base": {"floors": n, "color": hex} if the lowest floors have another colour, "bands": [{"at": 0..1 height, "color": hex, "size": .02...12}]},
  "trim": hex of the trim boards and roof edge,
  "roof": {"form": ${JSON.stringify(FORMS).replaceAll(',', '|')}, "faces": "front" if the triangular end faces the camera, "side" if the slope faces the camera, "pitch": "low"|"medium"|"steep", "color": hex, "eaves": "none"|"normal"|"wide", "cornice": {"color": hex, "size": "simple"|"heavy"} for flat roofs that have one},
- "front": one string per floor, ground floor first. List the openings left to right, separated by spaces: w window, ww pair, www three together, a arched, aa arched pair, W large or shop window, WW very wide shop window, o small round or tiny window, d door, D double door, g garage door, - blank wall. "5w" means five windows,
+ "front": one string per floor, ground floor first. List the openings left to right, separated by spaces: w window, ww pair, www three together, a arched, aa arched pair, W large or shop window, WW very wide shop window, o small round or tiny window, d door, D double door, g garage door for one car, G garage door for two cars, - blank wall. "5w" means five windows,
  "side": same, for the visible side wall,
  "attic": windows in the triangular gable that faces the camera, for example "ww",
  "window": {"frame": hex}, "door": {"color": hex},
@@ -44,7 +46,7 @@ const hex = (v) =>
           .toLowerCase()
       : undefined;
 const one = (v, list) => (list.includes(v) ? v : undefined),
-  row = (v) => (typeof v === 'string' ? v.replace(/[^\dwWaodDg\- ]/g, '').slice(0, 80) : undefined);
+  row = (v) => (typeof v === 'string' ? v.replace(/[^\dwWaodDgG\- ]/g, '').slice(0, 80) : undefined);
 const tidy = (o) => {
   if (!o || typeof o !== 'object') return undefined;
   const r = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
@@ -97,7 +99,7 @@ export function clean(c) {
       : undefined,
     attic: row(c.attic),
     window: obj(c.window, (w) => ({ frame: hex(w.frame) })),
-    door: obj(c.door, (d) => ({ color: hex(d.color) })),
+    door: obj(c.door, (d) => ({ color: hex(d.color), garage: hex(d.garage) })),
     porch: obj(c.porch, (p) => ({
       kind: one(p.kind, ['full', 'portico', 'none']),
       columns: num(p.columns, 2, 8),
@@ -152,50 +154,51 @@ const calm = (h) => {
       .join('')
   );
 };
-/** With no photo, say honestly little: a plain building that fits the outline, the height and the kind of place on the map. */
-export function fromMap(place, seed = 0) {
-  const t = place.tags,
-    h = parseFloat(t.height),
-    area = place.target.reduce(
-      (s, p) =>
-        s +
-        Math.abs(
-          p[0].reduce((a, q, i) => {
-            const n = p[0][(i + 1) % p[0].length];
-            return a + q[0] * n[1] - n[0] * q[1];
-          }, 0) / 2,
-        ),
-      0,
-    );
-  const shops = place.points.filter((p) => p.tags.shop || p.tags.amenity).length,
-    b = t.building;
-  const type = /house/.test(b)
+/** What kind of building it is, from its class on the map, or else from its size. */
+const typeOf = (b, { size, h, shops }) =>
+  /house/.test(b)
     ? 'house'
     : /apart|dorm|hotel/.test(b)
       ? 'apartments'
       : /church|cathedral|chapel/.test(b)
         ? 'church'
-        : /indus|ware/.test(b)
-          ? 'industrial'
-          : /retail|commercial|super/.test(b)
-            ? 'shop'
-            : /office/.test(b)
-              ? 'office'
-              : area < 260 && !(h > 11) && !shops
-                ? 'house'
-                : shops
-                  ? 'shop'
-                  : 'apartments';
+        : /school|university|college|kindergarten|public/.test(b)
+          ? 'public'
+          : /indus|ware/.test(b)
+            ? 'industrial'
+            : /retail|commercial|super/.test(b)
+              ? 'shop'
+              : /office/.test(b)
+                ? 'office'
+                : !shops && (size < 260 ? !(h > 11) : size < 520 && h < 7)
+                  ? 'house'
+                  : shops
+                    ? 'shop'
+                    : 'apartments';
+/** With no photo, say honestly little: a plain building that fits the outline, the height and the kind of place on the map. `kind` is what a person says it is. */
+export function fromMap(place, kind) {
+  const t = place.tags,
+    h = parseFloat(t.height),
+    size = place.target.reduce((s, p) => s + Math.abs(area(p[0])), 0);
+  const shops = place.points.filter((p) => p.tags.shop || p.tags.amenity).length,
+    b = t.building,
+    type = one(kind, TYPES) || typeOf(b, { size, h, shops }),
+    home = type === 'house',
+    school = type === 'public' && (!!kind || /school|university|college|kindergarten/.test(b));
   const lv =
       parseFloat(t['building:levels']) ||
       (h
-        ? Math.max(1, Math.round((type === 'house' ? h * 0.8 : h) / 3.4))
+        ? Math.max(1, Math.round((home ? h * 0.8 : h) / (school ? 4.4 : 3.4)))
         : type === 'church'
           ? 1
-          : Math.max(1, Math.min(type === 'house' ? 2 : 3, Math.round(Math.sqrt(area) / 4.5)))),
-    P = { house: ['#d9b36a', '#8fa7a0', '#c98a6b', '#e6dcc6', '#7f95a8'], other: ['#b5654e', '#d8c3a0', '#a9a39b', '#c78a6a', '#8f9a9f'] },
+          : Math.max(1, Math.min(home ? 2 : 3, Math.round(Math.sqrt(size) / 4.5)))),
+    P = {
+      house: ['#d9b36a', '#8fa7a0', '#c98a6b', '#a9b48c', '#7f95a8'],
+      public: ['#b5654e', '#c4785a', '#d3a878'],
+      other: ['#b5654e', '#d8c3a0', '#a9a39b', '#c78a6a', '#8f9a9f'],
+    },
     pal = P[type] || P.other,
-    pick = pal[[...String(place.id)].reduce((a, c) => a + c.charCodeAt(0), seed) % pal.length],
+    pick = pal[[...String(place.id)].reduce((a, c) => a + c.charCodeAt(0), 0) % pal.length],
     form = {
       gabled: 'gable',
       hipped: 'hip',
@@ -206,31 +209,46 @@ export function fromMap(place, seed = 0) {
       dome: 'dome',
       flat: 'flat',
     }[t['roof:shape']];
-  const n = Math.max(2, Math.min(9, Math.round(Math.sqrt(area) / (type === 'house' ? 3.8 : 4.2))));
+  const main = place.target.map((p) => p[0]).sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)))[0],
+    { width, depth } = facing(main, place.front || [0, -1]),
+    // a wide building has bigger windows, not more of them: they stay readable in clay
+    n = Math.max(2, Math.min(9, Math.round(width / (home ? 3 : 4.2)))),
+    // most family homes in North America and Australia that are this large have a garage at the street
+    garage = home && /^(US|CA|AU|NZ)$/.test(place.country) && size > 135 && width > 7,
+    // buildings close together stand on pavement, others on grass
+    around = place.buildings.reduce((s, p) => s + Math.abs(area(p.rings[0])), 0) / (Math.PI * place.radius ** 2),
+    green = home || (around < 0.14 && !place.areas.some((a) => a.kind === 'plaza') && /public|church|apartments/.test(type));
+  const ground = home
+    ? garage
+      ? width > 10
+        ? `G d ${Math.max(1, Math.round((width - 7) / 3.4))}w`
+        : 'G d'
+      : `${Math.ceil((n - 1) / 2)}w d ${Math.floor((n - 1) / 2) || 1}w`
+    : school
+      ? `${Math.max(1, n >> 1)}W D ${Math.max(1, n >> 1)}W`
+      : shops
+        ? `${Math.max(1, n >> 1)}W d ${Math.max(1, (n >> 1) - 1)}W`
+        : `${Math.ceil((n - 1) / 2)}w d ${Math.floor((n - 1) / 2) || 1}w`;
   return clean({
     from: 'map',
     type,
     floors: lv,
     wall: {
       color: calm(t['building:colour']) || pick,
-      material: /brick/.test(t['building:material']) ? 'brick' : type === 'house' ? 'siding' : 'stucco',
+      material: /brick/.test(t['building:material']) || (school && !t['building:colour']) ? 'brick' : home ? 'siding' : 'stucco',
     },
     trim: '#fbf1df',
     roof: {
-      form: form || (type === 'house' ? 'gable' : type === 'church' ? 'gable' : 'flat'),
-      faces: type === 'church' ? 'front' : 'side',
+      form: form || (home || type === 'church' ? 'gable' : 'flat'),
+      // the top of a roof runs along the longer side of the building
+      faces: type === 'church' || (home && depth > width * 1.1) ? 'front' : 'side',
       pitch: 'medium',
       color: calm(t['roof:colour']) || '#7d6a66',
-      cornice: type === 'house' ? undefined : { color: '#e6d2ae', size: 'simple' },
+      cornice: home ? undefined : { color: '#e6d2ae', size: 'simple' },
     },
-    front: Array.from({ length: lv }, (_, i) =>
-      i
-        ? `${n}w`
-        : shops && type !== 'house'
-          ? `${Math.max(1, n >> 1)}W d ${Math.max(1, (n >> 1) - 1)}W`
-          : `${Math.ceil((n - 1) / 2)}w d ${Math.floor((n - 1) / 2) || 1}w`,
-    ),
-    garden: type === 'house' ? ['lawn', 'path', 'bushes', 'trees'] : [],
+    front: Array.from({ length: lv }, (_, i) => (i ? `${n}${school ? 'W' : 'w'}` : ground)),
+    porch: school ? { kind: 'portico', columns: 2, width: 0.2, top: 'flat', color: '#fbf1df' } : undefined,
+    garden: home ? ['lawn', 'path', 'bushes', 'trees'] : [...(green ? ['lawn', 'path', 'trees'] : []), ...(school ? ['flag'] : [])],
   });
 }
 

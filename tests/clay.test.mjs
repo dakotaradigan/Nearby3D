@@ -6,15 +6,18 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as nearby3d from "nearby3d";
 import * as places from "nearby3d/places";
 import { PbfWriter } from "pbf";
-import { createClayMap, createClayPlace, findBuildings, findTowns, moldClay, SIGNS } from "nearby3d/clay";
-import { inside, shop, signs } from "../frontend/lib/clay/maker/shops.js";
+import { createClayMap, createClayPlace, findBuildings, findPlaces, findTowns, moldClay, SIGNS } from "nearby3d/clay";
+import { addresses, locate, sameStreet } from "../frontend/lib/clay/maker/addresses.js";
+import { fromMap } from "../frontend/lib/clay/maker/look.js";
+import { inside, known, shop, signs } from "../frontend/lib/clay/maker/shops.js";
 import { decodePlaces } from "../frontend/lib/clay/maker/tiles.js";
+import { readAddress } from "../frontend/lib/clay/search.js";
 import { buildClay } from "../scripts/build-clay.mjs";
 
 const file = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
 test("the package exports the clay functions from its main entry", () => {
-  for (const [name, value] of Object.entries({ createClayMap, createClayPlace, findBuildings, findTowns, moldClay })) assert.equal(nearby3d[name], value);
+  for (const [name, value] of Object.entries({ createClayMap, createClayPlace, findBuildings, findPlaces, findTowns, moldClay })) assert.equal(nearby3d[name], value);
 });
 
 test("the built clay maker matches its source", async () => {
@@ -110,7 +113,10 @@ test("mistakes are explained before any map request", async () => {
 test("a town is found by the start of its name, without its accents, the largest first", async () => {
   const names = async (text, options) => (await findTowns(text, options)).map(({ name, state, country }) => [name, state, country].filter(Boolean).join(", "));
   assert.deepEqual((await names("milw"))[0], "Milwaukee, WI, United States");
-  assert.deepEqual((await names("Portland, OR")), ["Portland, OR, United States"]);
+  assert.equal((await names("Portland, OR"))[0], "Portland, OR, United States");
+  assert.deepEqual(await names("Traverse City MI"), ["Traverse City, MI, United States"], "a small town, and a state without a comma");
+  assert.match((await names("york"))[0], /^York, /);
+  assert((await names("york")).some(name => /^New York/.test(name)), "small towns do not push out a large one");
   assert.match((await names("krako"))[0], /Kraków, Poland/);
   assert.equal((await names("san", { limit: 3 })).length, 3);
   assert.deepEqual(await names("  "), []);
@@ -146,6 +152,88 @@ test("a shop belongs to the building around it, or to the one a few steps away",
   assert.deepEqual([...found.keys()], ["a"]);
   assert.deepEqual(found.get("a").map(({ name }) => name), ["Starbucks", "Regal"], "one of the two names of the same shop is enough");
   assert.deepEqual((await signs(source, 8191, 8192)).map(([, name, sign]) => [name, sign])[0], ["Starbucks", "coffee"]);
+});
+
+test("a building without a name takes the one that people use, and a home never does", () => {
+  const school = { name: "Lincoln Elementary", sign: "school" }, club = { name: "Chess Club", sign: "sport" };
+  assert.equal(known("school", [club, school]), "Lincoln Elementary");
+  assert.equal(known("retail", [club]), "Chess Club");
+  assert.equal(known("retail", [club, club, club, club]), null, "one of many shops does not name the building");
+  for (const use of ["house", "apartments", "residential"]) assert.equal(known(use, [club]), null);
+});
+
+test("a house number belongs to its building, and a typed one is found on its street", async () => {
+  // one tile at 0°, 0°: a unit is about 0.6 m
+  const at = (x, number, street) => ({ type: 1, props: { number, street, country: "US" }, geom: [[[x, 5]]] }), square = x => [[[x, -10], [x + 20, -10], [x + 20, 10], [x, 10], [x, -10]]];
+  const tile = { extent: 4096, features: [at(4090, "12", "5TH AVE NE"), at(4060, "14", "5TH AVE NE"), at(4060, "12", "Main St")] };
+  const source = { layer: async (theme, x, y) => (x === 8191 && y === 8192 ? tile : null) };
+  const homes = await addresses(source, 0, 0, 100, [{ id: "a", polys: [square(-14)], middle: [-4, 0] }]);
+  assert.deepEqual([...homes], [["a", { number: "12", street: "5th Ave NE", text: "12 5th Ave NE", country: "US" }]]);
+  const found = await locate(source, { latitude: 0, longitude: 0, number: "14", street: "5th Avenue Northeast" });
+  assert.equal(found.name, "14 5th Ave NE");
+  assert(found.longitude < 0 && found.longitude > -0.001);
+  assert.equal(await locate(source, { latitude: 0, longitude: 0, number: "99", street: "Main Street" }), null);
+  assert.equal(sameStreet("Rungestraße"), sameStreet("Rungestr."));
+});
+
+test("a typed address is written the way the search service knows it", () => {
+  assert.deepEqual(readAddress("12 5th ave ne, Seattle"), { number: "12", street: "5th avenue northeast", rest: "Seattle" });
+  assert.equal(readAddress("7 St Johns Rd").street, "St Johns road");
+  for (const text of ["Lincoln Elementary", "Rungestraße 12", "98101"]) assert.equal(readAddress(text), null);
+});
+
+test("a search sends no more than the words and a rough area, and explains itself when the service is down", async t => {
+  const asked = [], point = (properties, longitude = -122.3) => ({ properties, geometry: { coordinates: [longitude, 47.6] } });
+  const home = { state: "Washington", country: "United States", countrycode: "US" };
+  let features = [
+    point({ osm_key: "amenity", type: "house", name: "Lincoln Elementary", housenumber: "5", street: "Elm Street", city: "Seattle", ...home }),
+    point({ osm_key: "amenity", type: "house", name: "Lincoln Elementary", housenumber: "5", street: "Elm Street", city: "Seattle", ...home }),
+    point({ osm_key: "place", type: "city", name: "Lincoln", ...home }), point({ name: "Broken" }, "east"),
+  ];
+  t.mock.method(globalThis, "fetch", async (url, options) => { asked.push([new URL(url), options]); return Response.json({ features }); });
+  assert.deepEqual(await findPlaces("Lincoln", { latitude: 47.61234, longitude: -122.31234 }), [
+    { name: "Lincoln Elementary", kind: "place", area: "5 Elm Street, Seattle, Washington, United States", latitude: 47.6, longitude: -122.3 },
+    { name: "Lincoln", kind: "town", area: "Washington, United States", latitude: 47.6, longitude: -122.3 },
+  ]);
+  const [[url, options]] = asked;
+  assert.equal(url.origin, "https://photon.komoot.io");
+  assert.deepEqual([url.searchParams.get("q"), url.searchParams.get("lat"), url.searchParams.get("lon")], ["Lincoln", "47.61", "-122.31"]);
+  assert.deepEqual([options.credentials, options.referrerPolicy], ["omit", "no-referrer"]);
+  features = [point({ osm_key: "building", type: "house", housenumber: "12", street: "5th Avenue Northeast", city: "Seattle", ...home })];
+  assert.deepEqual((await findPlaces("12 5th Ave NE", { url: "https://search.example/api/" })).map(({ name, kind }) => [name, kind]), [["12 5th Avenue Northeast", "address"]]);
+  assert.equal(asked.at(-1)[0].host, "search.example");
+  assert.deepEqual(await findPlaces(" "), []);
+  t.mock.method(globalThis, "fetch", async () => new Response("", { status: 503 }));
+  await assert.rejects(findPlaces("Lincoln"), { code: "search" });
+  await assert.rejects(findPlaces("Lincoln", { signal: AbortSignal.abort() }), { name: "AbortError" });
+});
+
+/** Map data for one building of `w` by `d` meters, with a street in front. */
+const lot = (tags, w, d, more = {}) => {
+  const ring = [[-w / 2, -d / 2], [w / 2, -d / 2], [w / 2, d / 2], [-w / 2, d / 2]];
+  return { id: "lot", tags, lat: 0, lon: 0, radius: Math.hypot(w, d) * .9, front: [0, -1], ground: "green", target: [[ring]], buildings: [], areas: [], points: [], parts: [], ...more,
+    roads: [{ kind: "residential", width: 6, line: [[-60, -d / 2 - 12], [60, -d / 2 - 12]] }] };
+};
+
+test("a school looks like a school, and a home like a home", () => {
+  const school = fromMap(lot({ building: "school" }, 60, 40)), home = fromMap(lot({ building: "house" }, 12, 16, { country: "US" }));
+  assert.equal(school.type, "public");
+  assert.match(school.front[0], /W.* D |D .*W/, "large windows and a double door");
+  assert(school.garden.includes("flag"));
+  assert.equal(home.type, "house");
+  assert.notEqual(home.roof.form, "flat");
+  assert.match(home.front[0], /G/, "a garage, where most homes have one");
+  assert.doesNotMatch(fromMap(lot({ building: "house" }, 12, 16, { country: "DE" })).front[0], /g/i);
+  assert.equal(fromMap(lot({ building: "yes", height: "5" }, 14, 16)).type, "house", "a small low building without a class is a home");
+});
+
+test("the base of a home shows its number and not its street", async () => {
+  const home = lot({ building: "house" }, 12, 16, { name: "12 Elm Street", address: "12 Elm Street", number: "12", country: "US" });
+  assert.equal((await moldClay({ place: home })).name, "12");
+  assert.equal((await moldClay({ place: home, name: "Home" })).name, "Home");
+  const { look } = await moldClay({ place: home, look: { front: ["d 3w", "3w"], door: { garage: "#4F6B57" } } });
+  assert.deepEqual(look.front, ["d 3w", "3w"]);
+  assert.equal(look.door.garage, "#4f6b57");
 });
 
 test("a map tile with places keeps only the facts that the maker needs", () => {

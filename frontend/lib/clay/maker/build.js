@@ -1,6 +1,7 @@
 // Turns OpenStreetMap data for ANY place into a set of clay pieces. Nothing in here names a place.
 import {
   clamp,
+  facing,
   mix,
   hyp,
   smooth,
@@ -103,6 +104,8 @@ const PAL = {
   asphalt: '#857f8c',
   path: '#e9d0a0',
   grass: '#8fae55',
+  field: '#a9c069',
+  bark: '#dda66a',
   plaza: '#e6cda2',
   water: '#4a9ab8',
   rock: '#a59a93',
@@ -421,6 +424,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
           .map((r) => clip(r, 0.93))
           .filter((r) => r.length > 2 && Math.abs(area(r)) > 0.004),
         tags: b.tags,
+        ridge: b.ridge,
       }))
       .filter((b) => {
         const r = b.polys[0];
@@ -431,7 +435,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
             return s + hyp(q[0] - p[0], q[1] - p[1]);
           }, 0),
           z = r.reduce((s, p) => s + p[1], 0) / r.length;
-        return A > 0.02 && A / P > 0.028 && !(look?.type === 'house' && A < b.full * 0.62) && !(z > (look ? 0.42 : 0.55));
+        return A > 0.02 && A / P > 0.028 && !(look?.type === 'house' && A < b.full * (b.ridge ? 0.4 : 0.62)) && !(z > (look ? 0.42 : 0.55));
       });
 
   for (const v of vols) {
@@ -757,7 +761,28 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
         return smax(d, 0.0052 - Math.min(j(b, 0.5), j(a, r & 1 ? 0.5 : 0)) - Math.max(0, 0.03 - y), 0.005);
       },
     });
+  if (!crafted) layer('parking', PAL.asphalt, 0.037, 0.013);
   const greenF = layer('green', PAL.grass, 0.05, 0.014, { order: 1 });
+  // a sports field with its white line, and the soft ground of a playground
+  const kindOf = (kind) => place.areas.filter((a) => a.kind === 'green' && a.tags?.class === kind),
+    fields = crafted ? [] : kindOf('pitch'),
+    playgrounds = crafted ? [] : kindOf('playground');
+  for (const a of fields) {
+    const f = new Field([inUnits(a)], 0.01, 0.06, 0.014);
+    if (f.min > -0.035) continue;
+    add('field', flat(f, 0.045, 0.058, 0.012, 0.006), PAL.field, { stage: 3, order: 1.2, pivot: [0, 0.01, 0] });
+    add('line', flat({ box: f.box, at: (x, z) => Math.abs(f.at(x, z) + 0.022) - 0.0055 }, 0.05, 0.066, 0.009, 0.004), PAL.trim, {
+      stage: 3,
+      order: 1.4,
+      pivot: [0, 0.01, 0],
+    });
+  }
+  for (const a of playgrounds)
+    add('playground', flat(new Field([inUnits(a)], 0.01, 0.06, 0.014), 0.045, 0.058, 0.012, 0.006), PAL.bark, {
+      stage: 3,
+      order: 1.2,
+      pivot: [0, 0.01, 0],
+    });
   layer('rock', PAL.rock, 0.05, 0.014);
   layer('steps', PAL.stone, 0.045, 0.014);
   layer('pier', PAL.pier, 0.05, 0.014);
@@ -790,18 +815,19 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     );
   };
   const stairs = place.roads.filter((r) => r.kind === 'steps'),
-    cars = place.roads.filter((r) => r.width > 4 && !/rail|pedestrian|steps/.test(r.kind)),
-    feet = place.roads.filter((r) => (r.width <= 4 || r.kind === 'pedestrian') && !/rail|steps/.test(r.kind)),
+    forCars = (r) => !/rail|pedestrian|steps/.test(r.kind) && (r.width > 4 || (!crafted && r.kind === 'service')),
+    cars = place.roads.filter(forCars),
+    feet = place.roads.filter((r) => !forCars(r) && !/rail|steps/.test(r.kind)),
     rails = place.roads.filter((r) => r.kind === 'rail');
   if (cars.length) {
     const f = lineF(cars);
     add('road', flat(f, 0.008, 0.041, 0.015, 0.006), PAL.asphalt, { stage: 3, order: 2, pivot: [0, 0.01, 0] });
   }
   const footF = feet.length ? lineF(feet, 0, 0.018) : null;
-  if (footF && greenF)
+  if (footF && (greenF || (!paved && !crafted)))
     add(
       'path',
-      flat({ box: footF.box, at: (x, z) => smax(footF.at(x, z), greenF.at(x, z) - 0.02, 0.01) }, 0.01, 0.058, 0.013, 0.006),
+      flat(!paved && !crafted ? footF : { box: footF.box, at: (x, z) => smax(footF.at(x, z), greenF.at(x, z) - 0.02, 0.01) }, 0.01, 0.058, 0.013, 0.006),
       PAL.path,
       { stage: 3, order: 3, pivot: [0, 0.01, 0] },
     );
@@ -892,6 +918,18 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     if (-cut.min < 0.03) return;
     f = cut;
     const [a, c, d, e] = cut.box;
+    // a home next door keeps its pitched roof: { how far from the ridge, 0 to 1 }
+    const slope =
+        look &&
+        b.ridge &&
+        (() => {
+          const [px, pz] = T([b.ridge[0], b.ridge[1]]),
+            [qx, qz] = T([b.ridge[0] + b.ridge[2], b.ridge[1] + b.ridge[3]]),
+            l = hyp(qx - px, qz - pz),
+            wide = b.ridge[4] / R;
+          return wide > 0.03 && ((x, z) => Math.abs((x - px) * (qz - pz) - (z - pz) * (qx - px)) / l / wide);
+        })(),
+      peak = slope ? clamp((b.ridge[4] / R) * 0.62, 0.03, h * 0.8) : 0;
     // windows are just pressed in with a tool, in rows
     const fl = Math.max(1, Math.round(h / 0.105));
     add(
@@ -899,12 +937,13 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       mesh(
         (x, y, z) => {
           const p = f.at(x, z);
+          if (slope) return smax(smax(p, (y - G - h - peak * (1 - slope(x, z))) * 0.8, 0.018), G - y, 0.006) + lumps(x, y, z, i) * 1.5;
           let q = extrude(p, y - G - h / 2 + 0.01, h / 2 + 0.01, 0.02);
           const lip = Math.abs(p + 0.026) - 0.0;
           q = smax(q, -extrude(p + 0.04, y - G - h, 0.014, 0.008), 0.012);
           return q + lumps(x, y, z, i) * 1.5;
         },
-        [Math.max(a - 0.03, -1), G - 0.03, Math.max(c - 0.03, -1), Math.min(d + 0.03, 1), G + h + 0.03, Math.min(e + 0.03, 1)],
+        [Math.max(a - 0.03, -1), G - 0.03, Math.max(c - 0.03, -1), Math.min(d + 0.03, 1), G + h + peak + 0.03, Math.min(e + 0.03, 1)],
         0.0112,
       ),
       raw,
@@ -1942,22 +1981,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       l = hyp(...n),
       big = mainRings.map((p) => p[0]).sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)))[0];
     // line the front up with the nearest true wall direction
-    let dir = [n[0] / l, n[1] / l];
-    {
-      let sx = 0,
-        sy_ = 0;
-      big.forEach((p, i) => {
-        const q = big[(i + 1) % big.length],
-          a = Math.atan2(q[1] - p[1], q[0] - p[0]) * 4,
-          L = hyp(q[0] - p[0], q[1] - p[1]);
-        sx += Math.cos(a) * L;
-        sy_ += Math.sin(a) * L;
-      });
-      const b = Math.atan2(sy_, sx) / 4,
-        k = Math.round((Math.atan2(dir[1], dir[0]) - b) / (Math.PI / 2)),
-        a = b + (k * Math.PI) / 2;
-      dir = [Math.cos(a), Math.sin(a)];
-    }
+    const { dir } = facing(big, [n[0] / l, n[1] / l]);
     const awningAt = ([x, z], A, W, y, col, striped, o) => {
       const n = Math.max(3, Math.round(W / 0.034) | 1),
         s = W / n;
@@ -2006,6 +2030,8 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       flat,
       tree,
       treeSize: ts,
+      road: cars.length ? lineF(cars).at : null,
+      path: feet.length ? lineF(feet).at : null,
       busy: (x, z) => nb.some((q) => inside(q.polys, x, z)) || spotsT.some((q) => hyp(q[0] - x, q[1] - z) < ts * 0.5),
     });
     spotsT.push(m.door);
@@ -2038,17 +2064,20 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     (!carF || carF.at(x, z) > 0.03) &&
     (!footF || footF.at(x, z) > 0.025) &&
     !spotsT.some((q) => hyp(q[0] - x, q[1] - z) < ts * 0.55);
-  if (greenF)
-    for (let k = 0; k < 400 && extra < Math.max(0, 12 - mapped); k++) {
+  // a few trees on the grass, but not on a sports field or a playground
+  const lawn = !crafted && !paved && look?.type !== 'house',
+    games = [...fields, ...playgrounds].map((a) => new Field([inUnits(a)], 0.012, 0.06, 0.014));
+  if (greenF || lawn)
+    for (let k = 0; k < 400 && extra < Math.max(0, (crafted || greenF ? 12 : 7) - mapped); k++) {
       const x = rand.range(-0.9, 0.9),
         z = rand.range(-0.9, 0.9);
-      if (greenF.at(x, z) > -0.05 || !okTree(x, z, 0.09)) continue;
-      if (z > 0.35 && Math.abs(x) < 0.45) continue;
+      if ((!lawn && greenF.at(x, z) > -0.05) || !okTree(x, z, 0.09) || games.some((f) => f.at(x, z) < 0.05)) continue;
+      if (z > (lawn ? 0.05 : 0.35) && Math.abs(x) < (lawn ? 0.62 : 0.45)) continue; // not in front of the building
       spotsT.push([x, z]);
       extra++;
       tree(x, z, ts * rand.range(0.75, 1.05), rand() < 0.3, { stage: 8, order: 3 + spotsT.length * 0.1 });
     }
-  if (extra) guess.push(`Where the trees stand in the park`);
+  if (extra) guess.push(lawn ? 'Where the trees stand' : 'Where the trees stand in the park');
   const prop = (k, o, ...a) => add(k, ...a, { stage: 8, order: 6 + rand(), ...o });
   let lamps = 0,
     benches = 0;
@@ -2102,6 +2131,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
           ),
           [x, G + 0.012, z],
           a,
+          crafted ? 1 : clamp(28 / R, 0.5, 1),
         ),
         PAL.pier,
       );
@@ -2146,6 +2176,61 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       real.push('A mapped statue');
     }
   }
+  // something to play on, on each playground
+  let toys = 0;
+  for (const a of playgrounds) {
+    const f = new Field([inUnits(a)], 0.012, 0.06, 0.014),
+      s = clamp(((3.4 / R) * 1.6) / 0.15, 0.62, 1.3),
+      put_ = [];
+    for (let k = 0; k < 160 && put_.length < 3 && toys < 5; k++) {
+      const x = rand.range(f.box[0], f.box[2]),
+        z = rand.range(f.box[1], f.box[3]);
+      if (f.at(x, z) > (k < 90 ? -0.05 : -0.02) || !clear(x, z, 0.05) || put_.some((q) => hyp(q[0] - x, q[1] - z) < 0.2 * s)) continue;
+      const o = { stage: 8, order: 6 + toys * 0.2 },
+        an = rand() * 6,
+        at = [x, 0.05, z],
+        stand = (kind, make, box, color) => add('toy', put(shape(kind, make, box, 0.0075), at, an, s), color, o);
+      if (put_.length % 2)
+        for (const [kind, color] of [
+          ['frame', '#4d79b5'],
+          ['seats', '#d8574a'],
+        ])
+          stand(
+            `swing-${kind}`,
+            kind === 'frame'
+              ? (X, Y, Z) =>
+                  Math.min(capsule(Math.abs(X), Y, Math.abs(Z), [0.085, -0.01, 0.045], [0.07, 0.14, 0], 0.008), capsule(X, Y, Z, [-0.08, 0.14, 0], [0.08, 0.14, 0], 0.0085)) +
+                  lumps(X, Y, Z) * 0.4
+              : (X, Y, Z) => rbox(Math.abs(X) - 0.032, Y - 0.045, Z, 0.017, 0.0065, 0.012, 0.004),
+            [-0.11, -0.03, -0.07, 0.11, 0.16, 0.07],
+            color,
+          );
+      else
+        for (const [kind, color] of [
+          ['tower', '#e9b44c'],
+          ['chute', '#d8574a'],
+        ])
+          stand(
+            `slide-${kind}`,
+            kind === 'tower'
+              ? (X, Y, Z) =>
+                  Math.min(capsule(Math.abs(X), Y, Math.abs(Z + 0.05), [0.026, -0.01, 0.026], [0.026, 0.12, 0.026], 0.008), rbox(X, Y - 0.08, Z + 0.05, 0.034, 0.008, 0.034, 0.005)) +
+                  lumps(X, Y, Z) * 0.4
+              : (X, Y, Z) => {
+                  const down = segDist(Z, Y, [-0.02, 0.09], [0.1, 0.012]);
+                  return Math.max(Math.min(down - 0.007, Math.max(down - 0.018, 0.015 - Math.abs(X))), Math.abs(X) - 0.024) * 0.85;
+                },
+            [-0.06, -0.03, -0.11, 0.06, 0.15, 0.14],
+            color,
+          );
+      put_.push([x, z]);
+      spotsT.push([x, z]);
+      toys++;
+    }
+  }
+  if (playgrounds.length) real.push('The playground');
+  if (toys) guess.push('What stands on the playground');
+  if (fields.length) real.push('The sports field');
   // a little life: a car or two on real streets, a tram on real rails, a few people
   const along = (rs, min) => {
     const r = rs

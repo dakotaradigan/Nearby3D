@@ -20,10 +20,12 @@ Downloaded GLBs retain OpenStreetMap attribution and metadata describing the pla
 
 - Shops and other places inside a building: the places theme of Overture Maps. Its sources, such as Meta, Microsoft, and Foursquare, are under CDLA Permissive 2.0, Apache 2.0, and CC0. It is read on the device and is not included in the package.
 
-`frontend/lib/clay/world.js` is made by `scripts/build-world.mjs`, for the map of the whole world:
+- House numbers and streets: the addresses theme of Overture Maps, from national, regional, and local sources with open licenses. Some ask for a credit of their own: see the list for each country on the [Overture attribution page](https://docs.overturemaps.org/attribution/). It is read on the device and is not included in the package.
+
+`frontend/lib/clay/world.js` and `towns.js` are made by `scripts/build-world.mjs`, for the map of the whole world:
 
 - Coasts: [Natural Earth](https://www.naturalearthdata.com/) 1:50m land, in the public domain, through the `world-atlas` package.
-- Towns with 30,000 people or more: [GeoNames](https://www.geonames.org/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), through the `all-the-cities` package. Only names, regions, and rounded positions are kept. Keep the GeoNames credit with the map.
+- Towns with 5,000 people or more: [GeoNames](https://www.geonames.org/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), through the `all-the-cities` package. Only names, regions, and rounded positions are kept. Keep the GeoNames credit with the map.
 
 `frontend/places/` holds small versions of the seven pictures, for the demo's buttons.
 

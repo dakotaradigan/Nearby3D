@@ -1,7 +1,7 @@
 // The shops and places inside a building: a coffee shop, a cinema, a book store. Only places that a person can walk into:
 // the map also lists lawyers, therapists and people who work from home, and those are nobody's business here.
 import { around } from './tiles.js';
-import { edgeDist, inPoly } from './place.js';
+import { homeOf } from './place.js';
 
 // Overture's basic categories -> the sign that stands for them (see ../signs.js)
 const SIGN = Object.fromEntries(
@@ -100,18 +100,27 @@ export async function inside(source, lat, lon, reach, buildings) {
     const s = shop(f);
     if (!s) continue;
     const [x, y] = f.geom[0][0],
-      far = ({ polys }) => (polys.some((p) => inPoly(p, x, y)) ? 0 : Math.min(...polys.map((p) => edgeDist(p, x, y))));
-    let home,
-      least = 12;
-    for (const b of buildings) {
-      const d = far(b);
-      if (d < least) [home, least] = [b.id, d];
-      if (!d) break;
-    }
-    if (home) found.set(home, [...(found.get(home) || []), { ...s, at: [+x.toFixed(1), +y.toFixed(1)] }]);
+      id = homeOf([x, y], buildings, 12)?.building.id;
+    if (id) found.set(id, [...(found.get(id) || []), { ...s, at: [+x.toFixed(1), +y.toFixed(1)] }]);
   }
   for (const [id, list] of found) found.set(id, best(list));
   return found;
+}
+
+// a building of this class takes the name of a place with one of these signs
+const OWNER = [
+  [/^(school|university)$/, /school/],
+  [/^(church|cathedral|chapel)$/, /church|mosque|temple/],
+  [/^hotel$/, /hotel/],
+  [/^supermarket$/, /groceries/],
+  [/^public$/, /civic|health|stage|art|movies|books|sport/],
+];
+/** What people call a building that has no name on the map: the school in a school building, or the best known shop if there are only a few. Never for a home. */
+export function known(use, shops = []) {
+  if (/house|residential|apartments|garage|shed/.test(use)) return null;
+  const [, sign] = OWNER.find(([is]) => is.test(use)) || [],
+    owner = sign && shops.find((s) => sign.test(s.sign));
+  return owner?.name || (shops.length < 4 && shops[0]?.name) || null;
 }
 
 /** The places of one tile for the street map, the best known first: [id, name, sign, kind, x, y] in 1/4096 of the tile's width. */

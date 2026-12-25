@@ -37,7 +37,7 @@ const { sure, buildings } = await findBuildings({ ...position, limit: 3 });
 await clay.show({ ...position, building: buildings[0].id });
 ```
 
-Few buildings have a name on the map. The shops inside help people to see which one is right. See [below](#shops-in-a-building).
+Few buildings have a name on the map. With `addresses: true` each building also has `address`, its house number and street, or `null`. The open address list covers many countries, with gaps. The shops inside also help people to see which building is right. See [below](#shops-in-a-building).
 
 Ask for the location only after the person taps a button. [`createLocationTracker`](location.md) does this for you.
 
@@ -46,7 +46,7 @@ Ask for the location only after the person taps a button. [`createLocationTracke
 `createClayMap` puts a map of the whole world on the page, in the same clay colors. People zoom from the globe down to one street and tap a building. It works everywhere, needs no key, and also helps people who do not share their location.
 
 ```js
-import { createClayMap, findTowns } from "nearby3d";
+import { createClayMap, findPlaces, findTowns } from "nearby3d";
 
 const map = await createClayMap({
   container: "#map",
@@ -58,22 +58,27 @@ const map = await createClayMap({
 });
 
 map.stand({ latitude, longitude, accuracy });            // from the browser's location
-const [town] = await findTowns("Milwaukee");              // or from a name that a person types
+const [town] = await findTowns("Milwaukee");              // or from a town that a person types
 map.go({ ...town, across: 1600 });
+const [place] = await findPlaces("Garfield High School, Seattle"); // or from a school, a shop, or an address
+map.stand(place);
 ```
 
 | Function | Use it to |
 | --- | --- |
-| `stand(position)` | Fly to the person, and show the closest buildings, up to three. A tap on the map does the same. |
+| `stand(position)` | Fly to the person, and show the closest buildings, up to three. A tap on the map does the same. With a `name`, the building with this name comes first. |
 | `choose(id, shopId)`, `clear()` | Pick one of these buildings, with or without a shop inside it, or take them away. |
 | `go({ latitude, longitude, across })`, `goHome()` | Fly to a place, or out to the whole world. `across` is in meters. |
+| `view` | Read the middle of the map, and how many meters it shows: `{ latitude, longitude, across }`. |
 | `zoom(2)`, `setMargin(margin)`, `dispose()` | Zoom in, keep room for your own buttons, and remove the map. |
 
 The options are `container`, `latitude`, `longitude`, `across`, `margin`, `label`, `credit`, `tiles`, `onState`, and `signal`. `status` is `looking`, `found`, `empty`, or `error`. Arrow keys, plus, minus, and Enter also work on the map.
 
 Close to the ground, the map shows shops and other places as small signs: a cup, a film clapper, a book. A tap on a sign picks its building, and `shop` in the state is then `{ id, name, kind, sign }`.
 
-`findTowns(text, { limit })` knows 13,555 towns with 30,000 people or more. The list is part of the package, so the text goes to no server.
+`findTowns(text, { limit })` knows about 46,500 towns with 5,000 people or more. The list is part of the package, so the text goes to no server.
+
+`findPlaces(text, { latitude, longitude, limit, url, signal })` finds schools, shops, addresses, streets, and towns. Each result is `{ name, kind, area, latitude, longitude }`. It sends the text to [Photon](https://photon.komoot.io), a free search service without a key that uses OpenStreetMap. A `latitude` and `longitude` put places near there first, and go along rounded to about 1 km. Photon asks for a [reasonable number of requests](https://github.com/komoot/photon#demo-server) and promises no uptime. So call it when a person submits a search, not on each key, tell people where their words go, and pass the `url` of your own Photon server for a busy app. When the service knows the street but not the house number, the number comes from the open address list of the map.
 
 ## Shops in a building
 
@@ -99,7 +104,7 @@ The list has places that people walk into, such as shops, restaurants, cinemas, 
 
 | Option | Default | Use it to |
 | --- | --- | --- |
-| `name` | Name on the map, or the street | Set the words on the base. `""` gives a plain base. The clay letters cover Latin scripts; other letters stay blank. |
+| `name` | Name on the map, or the address | Set the words on the base. The base of a home shows only its number. `""` gives a plain base. The clay letters cover Latin scripts; other letters stay blank. |
 | `paper`, `base` | Picked to suit the building | Set the background and base colors, as `#rrggbb`. |
 | `look` | From the map | Correct the building. See [below](#correct-the-look). |
 | `animate` | `true` | `false` shows the place at once. People who ask their device for less motion always get this. |
@@ -176,11 +181,15 @@ await clay.show({ place: clay.current.place, look: { wall: { color: "#a8402f" } 
 
 `clay.current.look` is the look that was molded. Colors alone never change a shape that the map draws in detail. Large and tall buildings that are drawn in detail always keep that shape. `clay.current.mapped` tells you when the shape comes from the map, so you can offer colors only.
 
+`type` is `house`, `apartments`, `shop`, `office`, `public`, `church`, `industrial`, or `other`. It changes the guesses for all that you leave out: a `public` building gets large windows and a double door. A school on the map is `public`, and a detached building of the size of a home is a `house`.
+
+`front` lists the openings of the front, one line per floor, the lowest first: `["G d 1w", "3w"]` is a double garage, the front door, and a window, below three windows. The letters are `w` window, `ww` two together, `a` arched window, `W` large window, `d` door, `D` double door, `g` garage for one car, `G` garage for two, and `-` bare wall. `door.garage` is the color of the garage door.
+
 `roof.form` is `flat`, `gable`, `hip`, `pyramid`, `gambrel`, `mansard`, `shed`, `butterfly`, or `dome`. Unknown values are ignored. `look` is for buildings from the map. More than colors replaces the hand-made shapes of a ready-made place.
 
 ## What is real and what is guessed
 
-Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. Stadiums and other free-form buildings are the weakest.
+Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, garages, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. Stadiums and other free-form buildings are the weakest.
 
 ## Map data
 
@@ -188,7 +197,7 @@ Places come from [Overture Maps](https://overturemaps.org/), which includes Open
 
 **Keep the credit.** The data is under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Shops come from other sources with [their own licenses](https://docs.overturemaps.org/attribution/). `createClayPlace` shows "© OpenStreetMap contributors, Overture Maps" in a corner. Pictures from `toImage()` do not contain the credit, so put it next to them. The GLB stores it. `createClayMap` also credits [GeoNames](https://www.geonames.org/) for the towns.
 
-Overture's storage is free and has no uptime promise. For a busy app, copy `buildings.pmtiles`, `transportation.pmtiles`, `base.pmtiles`, and `places.pmtiles` from one [release](https://docs.overturemaps.org/) to storage of your own that allows range requests and CORS. Then pass `tiles: "https://your.example/folder"`.
+Overture's storage is free and has no uptime promise. For a busy app, copy `buildings.pmtiles`, `transportation.pmtiles`, `base.pmtiles`, `places.pmtiles`, and `addresses.pmtiles` from one [release](https://docs.overturemaps.org/) to storage of your own that allows range requests and CORS. Then pass `tiles: "https://your.example/folder"`.
 
 ## Security policy
 
@@ -197,10 +206,10 @@ A page with a strict Content Security Policy needs these sources:
 ```
 script-src 'self' 'wasm-unsafe-eval';
 worker-src blob:;
-connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com;
+connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com https://photon.komoot.io;
 ```
 
-Without `worker-src blob:` the maker runs on the page itself, and the page stops for a few seconds. Without `'wasm-unsafe-eval'` it cannot run. The last line is only for the live map.
+Without `worker-src blob:` the maker runs on the page itself, and the page stops for a few seconds. Without `'wasm-unsafe-eval'` it cannot run. The last line is only for the live map, and its second address only for `findPlaces`.
 
 ## Errors
 
@@ -215,7 +224,8 @@ Errors have a `code` and a `message` that you can show to people.
 | `webgl` | The browser did not start 3D graphics. |
 | `blocked` | The page's security policy blocks WebAssembly. |
 | `maker` | The background worker stopped. |
+| `search` | The search service of `findPlaces` did not answer. |
 
 ## Size and speed
 
-An app loads about 150 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. The map adds about 220 KB (gzipped) for the coasts and the towns, only when it opens. In tests on a cloud computer without a graphics card, a place took shape in 3 to 7 seconds and its soft light followed 5 to 25 seconds later. Phones are not measured yet.
+An app loads about 150 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. The map adds about 220 KB (gzipped) for the coasts and the towns, only when it opens. A search for a small town adds about 430 KB once. In tests on a cloud computer without a graphics card, a place took shape in 3 to 7 seconds and its soft light followed 5 to 25 seconds later. Phones are not measured yet.

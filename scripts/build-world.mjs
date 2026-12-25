@@ -1,5 +1,6 @@
 /**
  * Builds frontend/lib/clay/world.js: the land and the towns that createClayMap shows from far away.
+ * Also builds towns.js: smaller towns, which findTowns reads only when it needs them.
  * Run `npm run build:world` to renew it. Both sources are npm packages for development only.
  */
 import fs from "node:fs";
@@ -8,7 +9,7 @@ import { fileURLToPath } from "node:url";
 import { feature } from "topojson-client";
 
 const require = createRequire(import.meta.url);
-const SMALLEST = 30000; // people
+const LARGE = 30000, SMALL = 5000; // people
 const GRID = 50; // steps per degree, about 2 km
 const LOOSE = 0.04; // degrees that the outline may be off
 
@@ -52,16 +53,21 @@ const land = feature(atlas, atlas.objects.land).features
   });
 
 // PPLX is a part of a town. A state helps where many towns share a name
-const towns = require("all-the-cities")
-  .filter(town => town.population >= SMALLEST && town.featureCode !== "PPLX")
+const townsFrom = (least, most) => require("all-the-cities")
+  .filter(town => town.population >= least && town.population < most && town.featureCode !== "PPLX")
   .sort((a, b) => b.population - a.population)
   .map(({ name, country, adminCode, loc: { coordinates: [lon, lat] } }) =>
     [name, country + (/^(US|CA|AU)$/.test(country) && /^[A-Z]{2,3}$/.test(adminCode) ? `-${adminCode}` : ""), lat.toFixed(2), lon.toFixed(2)].join("|"));
 
-fs.writeFileSync(fileURLToPath(new URL("../frontend/lib/clay/world.js", import.meta.url)), `// Built by scripts/build-world.mjs. Do not edit.
-// Land: Natural Earth, public domain. Towns with ${SMALLEST.toLocaleString("en")} people or more, largest first: GeoNames, CC BY 4.0, https://www.geonames.org/
+const towns = townsFrom(LARGE, Infinity), smaller = townsFrom(SMALL, LARGE);
+const write = (name, text) => fs.writeFileSync(fileURLToPath(new URL(`../frontend/lib/clay/${name}`, import.meta.url)), `// Built by scripts/build-world.mjs. Do not edit.\n${text}`);
+const people = count => count.toLocaleString("en"), source = "GeoNames, CC BY 4.0, https://www.geonames.org/";
+write("world.js", `// Land: Natural Earth, public domain. Towns with ${people(LARGE)} people or more, largest first: ${source}
 export const GRID = ${GRID};
 export const land = ${JSON.stringify(land.join("\n"))};
 export const towns = ${JSON.stringify(towns.join("\n"))};
 `);
-console.log(`${land.length} pieces of land, ${towns.length} towns`);
+write("towns.js", `// Towns with ${people(SMALL)} to ${people(LARGE)} people, largest first: ${source}
+export default ${JSON.stringify(smaller.join("\n"))};
+`);
+console.log(`${land.length} pieces of land, ${towns.length} towns, ${smaller.length} smaller ones`);

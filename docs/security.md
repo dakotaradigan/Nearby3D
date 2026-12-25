@@ -43,4 +43,6 @@ Location starts only through the tracker's explicit `locate()` or `start()` call
 
 `createClayPlace` and `findBuildings` keep the exact position on the device. They download map tiles that each cover 1 to 5 km directly from Overture Maps or from your own `tiles` address, so that host sees an IP address and a rough area.
 
+`findPlaces` sends the typed text to a search service, Photon by Komoot or your own, with the position that you pass rounded to 0.01 degrees. A typed home address is personal data: tell people where it goes, and send it only when they ask for a search. `findTowns` sends nothing. In the demo page, a photo is drawn in the browser to read its colors, and is never uploaded.
+
 The map sculpture example sends coordinates to its same-origin service. Exclude coordinate query strings from application, reverse-proxy, and analytics logs. It does not retain a route history. See [location integration](location.md) for foreground tracking and accuracy behavior.

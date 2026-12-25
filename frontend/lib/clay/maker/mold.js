@@ -4,7 +4,7 @@ import { clamp, mix, hyp, smooth, smin, smax, lumps, sphere, capsule, rbox, extr
 
 const PITCH = { low: 0.3, medium: 0.55, steep: 0.95 };
 const FLOOR = { house: 2.9, apartments: 3.1, shop: 3.8, office: 3.7, church: 4.2, public: 4, industrial: 4.2, other: 3.3 };
-const WEIGHT = { w: 1, a: 1, ww: 1.7, aa: 1.7, www: 2.4, W: 2.1, WW: 3.2, d: 1.15, D: 1.7, g: 2.2, o: 0.8, '-': 1 };
+const WEIGHT = { G: 3.6, w: 1, a: 1, ww: 1.7, aa: 1.7, www: 2.4, W: 2.1, WW: 3.2, d: 1.15, D: 1.7, g: 2.2, o: 0.8, '-': 1 };
 
 /** "2w d 2w" -> ['w','w','d','w','w'] */
 export const tokens = (row) =>
@@ -12,7 +12,7 @@ export const tokens = (row) =>
     .trim()
     .split(/\s+/)
     .flatMap((t) => {
-      const m = t.match(/^(\d*)(www|ww|aa|WW|[waWdDgo-])$/);
+      const m = t.match(/^(\d*)(www|ww|aa|WW|[waWdDgGo-])$/);
       return m ? Array(Math.min(+m[1] || 1, 24)).fill(m[2]) : [];
     });
 
@@ -365,6 +365,7 @@ export function mold(look, kit) {
   const wh = (big) => clamp(fh * (big ? 0.33 : 0.29), 0.018, 0.092),
     archTop = /arch/.test(look.window?.shape || '');
   let doorU = null;
+  const drives = []; // the garage doors: [u, half width]
   const open = (t, u, v, N, y, slot, k, o) => {
     // one token on a wall
     const at = (du) => {
@@ -382,8 +383,12 @@ export function mold(look, kit) {
       doorU ??= u;
       return doorAt(u, v, y - wh() + 0 * h - (y - wh()) + (y0 + fh * k) + h + 0.008, h, w, t === 'D', o);
     }
-    if (t === 'g')
-      return N ? null : garage(u, v, (house && k === 0 ? G : y0 + fh * k) + fh * 0.36, fh * 0.35, Math.min(slot * 0.42, fh * 0.62), o);
+    if (t === 'g' || t === 'G') {
+      if (N) return;
+      const w = Math.min(slot * 0.43, fh * (t === 'G' ? 0.9 : 0.55));
+      drives.push([u, w]);
+      return garage(u, v, (house && k === 0 ? G : y0 + fh * k) + fh * 0.36, fh * 0.35, w, o);
+    }
     if (t === 'W' || t === 'WW') return put1(0, slot * 0.43, wh(true), false);
     if (t === 'o') return put1(0, wh() * 0.42, wh() * 0.42, true);
     const m = t.length,
@@ -419,6 +424,7 @@ export function mold(look, kit) {
     sgn = area(body) > 0 ? 1 : -1,
     touch = (x, z) => neighbours.some((q) => inside(q.polys, x, z)),
     sideRows = (look.side || []).map(tokens),
+    wide = look.from === 'map' && type === 'public' && rowsF[0]?.includes('W'),
     typical = clamp(
       (2 * hw) /
         Math.max(
@@ -438,7 +444,7 @@ export function mold(look, kit) {
     for (let k = 0; k < floors; k++) {
       const row = sideRows.length
         ? sideRows[Math.min(k, sideRows.length - 1)]
-        : Array(Math.max(1, Math.floor(L / (typical * (house ? 1.35 : 1.05))))).fill(archTop && k === floors - 1 ? 'a' : 'w');
+        : Array(Math.max(1, Math.floor(L / (typical * (house ? 1.35 : 1.05))))).fill(archTop && k === floors - 1 ? 'a' : wide ? 'W' : 'w');
       if (L < 0.2 && row.length > 1) continue;
       const slot = L / row.length;
       row.forEach((t, j) => {
@@ -446,7 +452,7 @@ export function mold(look, kit) {
           pt = [mix(p[0], q[0], m / L), mix(p[1], q[1], m / L)];
         if (tur && hyp(...[0, 1].map((c) => pt[c] - W(tur.u, frontV(tur.u) - 0.04)[c])) < tur.rad + 0.04) return;
         open(
-          t === 'd' || t === 'g' ? 'w' : t,
+          /[dgG]/.test(t) ? 'w' : t,
           pt,
           0,
           N,
@@ -936,13 +942,39 @@ export function mold(look, kit) {
       );
     };
   const line = Math.max(vf, walk - 0.03) + 0.045;
+  // from the door or the garage to the street in front, or else to the edge of the base
+  const street = (u) => {
+    let v = line;
+    while (v < 0.93 && !(kit.road && kit.road(...W(u, v)) < 0.03)) v += 0.01;
+    return Math.min(v, 0.93);
+  };
+  if (house)
+    for (const [u, w] of drives) {
+      const end = street(u);
+      if (end - vf > 0.05)
+        add(
+          'path',
+          kit.flat(
+            {
+              box: [-1, -1, 1, 1],
+              at: (X, Z) => Math.max(Math.abs(U(X, Z) - u) - w * 1.02, vf - 0.02 - V(X, Z), V(X, Z) - end),
+            },
+            0.012,
+            0.047,
+            0.013,
+            0.006,
+          ),
+          PAL.stone,
+          { stage: 3, order: 2.8, pivot: [0, 0.01, 0] },
+        );
+    }
+  const parked = (u) => drives.some(([d, w]) => Math.abs(u - d) < w + 0.05);
   if (garden.has('path') || house) {
-    const [x, z] = W(du, 0),
-      end = 0.93;
+    const end = street(du);
     add(
       'path',
       kit.flat(
-        { box: [-1, -1, 1, 1], at: (X, Z) => Math.max(segDist(X, Z, W(du, walk - 0.02), W(du * 0.9, end)) - 0.045) },
+        { box: [-1, -1, 1, 1], at: (X, Z) => Math.max(segDist(X, Z, W(du, walk - 0.02), W(end < 0.93 ? du : du * 0.9, end)) - 0.045) },
         0.012,
         0.05,
         0.013,
@@ -955,12 +987,12 @@ export function mold(look, kit) {
   if (garden.has('bushes'))
     for (let i = 0; i < 9; i++) {
       const u = mix(a0, a1, (i + 0.5) / 9);
-      if (Math.abs(u - du) > 0.1) bush(u + (rand() - 0.5) * 0.03, line + rand() * 0.02, 0.05 + rand() * 0.022);
+      if (Math.abs(u - du) > 0.1 && !parked(u)) bush(u + (rand() - 0.5) * 0.03, line + rand() * 0.02, 0.05 + rand() * 0.022);
     }
   if (garden.has('flowers'))
     for (let i = 0; i < 6; i++) {
       const u = mix(a0, a1, (i + 0.5) / 6);
-      if (Math.abs(u - du) > 0.09) bush(u, line + 0.075, 0.03, ['#d8574a', '#e4a0c0', '#e9b44c'][i % 3]);
+      if (Math.abs(u - du) > 0.09 && !parked(u)) bush(u, line + 0.075, 0.03, ['#d8574a', '#e4a0c0', '#e9b44c'][i % 3]);
     }
   if (garden.has('hedge'))
     for (const s of [-1, 1]) {
@@ -970,12 +1002,57 @@ export function mold(look, kit) {
       if (b - a > 0.08 && hyp(...W(s < 0 ? a : b, v)) < 0.92)
         slabBox('leaves', a, b, v - 0.028, v + 0.028, G - 0.005, G + 0.075, '#4d7f50', { stage: 8, order: 2 }, 0.022);
     }
+  const spread = [u0, u1].flatMap((u) => [line, 2 * cv - line].map((v) => W(u, v)[0])),
+    // people first see the clay from +z: a tree there hides the house
+    hides = (x, v) => v > line && x > Math.min(...spread) - 0.04 && x < Math.max(...spread) + 0.04;
   if (garden.has('trees'))
     for (const s of [-1, 1])
       for (const v of [line + 0.1, cv - 0.1]) {
         const [x, z] = W(s < 0 ? a0 - 0.13 : a1 + 0.13, v);
-        if (hyp(x, z) < 0.86 && !kit.busy(x, z))
+        if (hyp(x, z) < 0.86 && !kit.busy(x, z) && !hides(x, v) && !(drives.length && v > line) && !(kit.road && kit.road(x, z) < 0.04))
           kit.tree(x, z, kit.treeSize * (0.85 + rand() * 0.25), garden.has('conifers') && rand() < 0.6, { stage: 8, order: 3.4 });
       }
+  if (garden.has('flag')) {
+    const free = (x, z) => hyp(x, z) < 0.88 && F.at(x, z) > 0.05 && !kit.busy(x, z) && !(kit.road && kit.road(x, z) < 0.03) && !(kit.path && kit.path(x, z) < 0.03),
+      spots = [];
+    for (let u = -0.7; u <= 0.7; u += 0.07)
+      for (let v = -0.4; v <= 0.3; v += 0.07) if (Math.abs(u) > 0.13) spots.push([Math.hypot(u, v - 0.13) + (u > 0 ? 0.05 : 0), du + u, line + v]);
+    const [, u, v] = spots.sort((p, q) => p[0] - q[0]).find((p) => free(...W(p[1], p[2]))) || [];
+    if (u !== undefined) {
+      const [x, z] = W(u, v);
+      const o = { stage: 8, order: 5 };
+      add(
+        'flag',
+        put(
+          shape(
+            'pole',
+            (X, Y, Z) =>
+              Math.min(capsule(X, Y, Z, [0, -0.02, 0], [0, 0.4, 0], 0.0085), sphere(X, Y - 0.41, Z, 0.016), rbox(X, Y, Z, 0.03, 0.012, 0.03, 0.006)) +
+              lumps(X, Y, Z) * 0.4,
+            [-0.05, -0.04, -0.05, 0.05, 0.44, 0.05],
+            0.0072,
+          ),
+          [x, G, z],
+        ),
+        PAL.trim,
+        o,
+      );
+      add(
+        'flag',
+        put(
+          shape(
+            'cloth',
+            (X, Y, Z) => rbox(X - 0.07, Y - 0.345, Z - Math.sin(X * 42) * 0.011 * (X / 0.14), 0.066, 0.042, 0.0055, 0.005) * 0.8,
+            [-0.01, 0.28, -0.03, 0.16, 0.41, 0.03],
+            0.0062,
+          ),
+          [x, G, z],
+          A - 0.35,
+        ),
+        '#d8574a',
+        { ...o, order: 5.3 },
+      );
+    }
+  }
   return { height: y1 + topD, F, door: W(du, walk) };
 }
