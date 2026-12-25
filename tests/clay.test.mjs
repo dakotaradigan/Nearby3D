@@ -9,7 +9,7 @@ import { PbfWriter } from "pbf";
 import { createClayMap, createClayPlace, findBuildings, findPlaces, findTowns, moldClay, SIGNS } from "nearby3d/clay";
 import { addresses, locate, sameStreet } from "../frontend/lib/clay/maker/addresses.js";
 import { clean, fromMap } from "../frontend/lib/clay/maker/look.js";
-import { inside, known, shop, signs } from "../frontend/lib/clay/maker/shops.js";
+import { boards, inside, known, shop, signs } from "../frontend/lib/clay/maker/shops.js";
 import { decodePlaces } from "../frontend/lib/clay/maker/tiles.js";
 import { readAddress } from "../frontend/lib/clay/search.js";
 import { drawFront, FRONTS, FRONT_PARTS } from "../frontend/clay-fronts.js";
@@ -162,6 +162,41 @@ test("a building without a name takes the one that people use, and a home never 
   assert.equal(known("retail", [club]), "Chess Club");
   assert.equal(known("retail", [club, club, club, club]), null, "one of many shops does not name the building");
   for (const use of ["house", "apartments", "residential"]) assert.equal(known(use, [club]), null);
+});
+
+test("a building carries the names that people know, and a home carries none", () => {
+  const at = (name, sign, brand, sure = .95, kind = sign) => ({ name, sign, kind, sure, brand }), says = (...given) => boards(...given).map(({ text, main }) => (main ? text.toUpperCase() : text));
+  const store = at("Quality Food Center", "groceries", "QFC"), coffee = at("Starbucks Coffee Company", "coffee"), bank = at("Corner Bank", "bank", undefined, .8);
+  assert.deepEqual(says({ use: "retail", name: "QFC", size: 4000 }, [coffee, store, bank]), ["QFC", "Starbucks Coffee"], "one big name, and only the sure ones beside it");
+  assert.deepEqual(says({ use: "yes", size: 4000, height: 7 }, [coffee, store, bank, bank, bank]), ["QFC", "Starbucks Coffee"], "the grocery store names a low, wide building");
+  assert.deepEqual(says({ use: "apartments", name: "Park View", size: 4000, height: 30 }, [store, coffee]), ["QFC", "Starbucks Coffee"]);
+  assert.equal(boards({ use: "apartments", size: 4000 }, [store, coffee]).some(({ main }) => main), false, "a store does not name the homes above it");
+  assert.deepEqual(says({ use: "retail", name: "Broadway Market", size: 6000 }, [at("Broadway Market", "shop", "A Property Company"), store, coffee, bank]), ["BROADWAY MARKET", "QFC", "Starbucks Coffee"]);
+  assert.deepEqual(says({ use: "retail", size: 200 }, [at("Shakespeare and Company", "books")]), ["SHAKESPEARE AND COMPANY"]);
+  for (const use of ["house", "detached", "residential"]) assert.deepEqual(says({ use, size: 200 }, [store]), [], use);
+  // a small building without a class is most often a home
+  assert.deepEqual(says({ use: "yes", size: 140, height: 6 }, [at("Hair by a Neighbor", "care"), at("Somebody Foods LLC", "food"), at("Doubtful Pies", "food", undefined, .77)]), []);
+  assert.deepEqual(says({ use: "yes", size: 140, height: 6 }, [at("Hot Dog Stand", "food")]), ["HOT DOG STAND"]);
+});
+
+test("the name stands on the clay building, and a person can change it or take it down", async () => {
+  const store = lot({ building: "retail", height: "6" }, 40, 25, { name: "QFC", boards: [{ text: "QFC", sign: "groceries", main: true }, { text: "Starbucks", sign: "coffee", at: [8, -12] }] });
+  const made = async (look, place = store) => {
+    const clay = await moldClay({ place, look }), { scene } = await new GLTFLoader().parseAsync(await clay.toGLB(), "");
+    let top = 0;
+    scene.traverse(node => { if (node.isMesh) { node.geometry.computeBoundingBox(); top = node.geometry.boundingBox.max.y; } });
+    return { top, names: clay.facts.fromMap.find(fact => /names? on the building/.test(fact)) };
+  };
+  const [plain, bare, own, foreign] = await Promise.all([made(), made({ sign: false }), made({ sign: { text: "Joe's" } }), made(undefined, { ...store, boards: [{ text: "書店", sign: "books", main: true }] })]);
+  assert.equal(plain.names, "The names on the building: QFC, Starbucks");
+  assert(plain.top > bare.top + .15, "the sign stands on the roof");
+  assert.equal(bare.names, undefined);
+  assert.equal(own.names, "The names on the building: Joe's, Starbucks");
+  assert.equal(foreign.names, undefined, "no sign is better than an empty one");
+  assert.equal(foreign.top, bare.top);
+  assert.equal((await made(undefined, { ...store, tags: { building: "house" } })).names, undefined);
+  assert.deepEqual(clean({ sign: { text: " A ".padEnd(90, "b"), color: "red" } }).sign, { text: `A ${"b".repeat(38)}` });
+  assert.equal(clean({ sign: false }).sign, false);
 });
 
 test("a house number belongs to its building, and a typed one is found on its street", async () => {

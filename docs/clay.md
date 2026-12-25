@@ -100,6 +100,17 @@ On `createClayMap`, `chosen.shops` follows a moment after the first `found`, in 
 
 The list has places that people walk into, such as shops, restaurants, cinemas, hotels, and museums. It leaves out offices, home businesses, places that the map marks as closed, and places that the map is not sure about. A shop can still be out of date, or in the building next door. In a city center the list of one map tile is up to 8 MB, so ask for shops only when you show them.
 
+### The names on the building
+
+A shop gets its name in clay letters: a large sign for the shop that fills the building, and small ones for up to two shops inside it. A building with many shops gets up to three small signs for the best-known ones, close to where the map puts them. A supermarket or a mall with its own name keeps that name as the large sign.
+
+The letters and colors are the package's own. They are not the logo of the company. Homes never get a sign, and a building where people may live gets one only when the map is sure about the shop. A name that the clay letters cannot write gets no sign. A sign can be wrong when the map is out of date, so let people correct it:
+
+```js
+await clay.show({ place: clay.current.place, look: { sign: { text: "Joe's Bakery", color: "#c96fa0" } } });
+await clay.show({ place: clay.current.place, look: { sign: false } }); // no signs
+```
+
 ## Options
 
 | Option | Default | Use it to |
@@ -205,7 +216,7 @@ await clay.show({
 
 ## What is real and what is guessed
 
-Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, garages, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. Stadiums and other free-form buildings are the weakest.
+Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, garages, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. The names on the signs come from the map; how the signs look is a guess. Stadiums and other free-form buildings are the weakest.
 
 ## Map data
 

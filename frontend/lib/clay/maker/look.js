@@ -141,7 +141,7 @@ export function clean(c) {
     })),
     balcony: obj(c.balcony, (b) => ({ floor: num(b.floor, 2, 40), at: num(b.at, 0, 1), width: num(b.width, 0.1, 1), color: hex(b.color) })),
     awnings: obj(c.awnings, (a) => ({ color: hex(a.color), striped: a.striped === true || undefined, all: a.all === true || undefined })),
-    sign: obj(c.sign, (s) => ({ color: hex(s.color) })),
+    sign: c.sign === false ? false : obj(c.sign, (s) => ({ text: typeof s.text === 'string' ? s.text.trim().slice(0, 40) || undefined : undefined, color: hex(s.color) })),
     chimneys: arr(c.chimneys, 3, (k) => ({ at: num(k.at, 0, 1), color: hex(k.color) })),
     steps: num(c.steps, 0, 9),
     garden: Array.isArray(c.garden) ? c.garden.filter((g) => GARDEN.includes(g)) : undefined,
@@ -193,7 +193,8 @@ export function fromMap(place, kind) {
   const t = place.tags,
     h = parseFloat(t.height),
     size = place.target.reduce((s, p) => s + Math.abs(area(p[0])), 0);
-  const shops = place.points.filter((p) => p.tags.shop || p.tags.amenity).length,
+  // a name on the building makes it a shop, but one cafe does not turn a tower into one
+  const shops = place.points.filter((p) => p.tags.shop || p.tags.amenity).length || (!!place.boards?.length && !(h > 20)),
     b = t.building,
     type = one(kind, TYPES) || typeOf(b, { size, h, shops }),
     home = type === 'house',

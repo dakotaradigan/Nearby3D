@@ -542,7 +542,8 @@ export function mold(look, kit) {
       });
     });
   }
-  if (look.sign && !house) {
+  // a sign without a name. The ones with a name come from boards.js
+  if (look.sign && !house && !kit.named) {
     const w = Math.min(hw * 0.5, 0.26),
       [x, z] = W(doorU ?? cu, frontV(doorU ?? cu) + 0.014);
     add(
@@ -1223,5 +1224,5 @@ export function mold(look, kit) {
       );
     }
   }
-  return { height: y1 + topD, F, door: W(du, walk) };
+  return { height: y1 + topD, F, door: W(du, walk), wall: { ring: body, top: () => y1, flat, storey: fh, floor: y0 } };
 }

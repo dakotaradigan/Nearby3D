@@ -66,7 +66,7 @@ createClayMap({
 });
 ```
 
-Close to the ground, the map shows what is there: coffee shops, cinemas, book stores. `chosen.shops` lists what is inside the building, so people can see that it is the right one.
+Close to the ground, the map shows what is there: coffee shops, cinemas, book stores. `chosen.shops` lists what is inside the building, so people can see that it is the right one. The clay building then carries the names, such as a grocery store and the coffee shop inside it.
 
 See the [guide](docs/clay.md#ask-where-are-you) for all functions.
 
