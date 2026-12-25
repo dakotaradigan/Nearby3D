@@ -448,6 +448,15 @@ s/=w;vec2 v=(u-.5);s*=1.-dot(v,v)*.34;s+=(fract(sin(dot(gl_FragCoord.xy+seed,vec
     for (let i = 0; i < l.length; i++) l[i] += (to[i] - l[i]) * k;
     a.needsUpdate = true;
   }
+  /** Did the browser take the 3D graphics away? Then the last picture can stay on the screen, and nothing new appears. */
+  get lost() {
+    return this.renderer.getContext().isContextLost();
+  }
+  /** Give the large buffers back while nobody looks. The next `render` makes them again. */
+  rest() {
+    this.rt?.dispose();
+    this.shadow.dispose();
+  }
   /** @param margin pixels to keep free around the clay */
   resize(w, h, dpr, { top = 0, right = 0, bottom = 0, left = 0 } = {}) {
     this.w = w;
@@ -456,13 +465,15 @@ s/=w;vec2 v=(u-.5);s*=1.-dot(v,v)*.34;s+=(fract(sin(dot(gl_FragCoord.xy+seed,vec
     this.wide = Math.max(0.3, 1 - (left + right) / w);
     this.lift = (bottom - top) / h / 2;
     this.shift = (right - left) / w / 2;
-    this.renderer.setPixelRatio(1);
-    this.renderer.setSize((w * dpr) | 0, (h * dpr) | 0, false);
     this.dpr = dpr;
-    this.rt?.dispose();
-    this.rt = new WebGLRenderTarget((w * dpr) | 0, (h * dpr) | 0, { samples: 4, type: UnsignedByteType });
     this.post.material.uniforms.px.value.set(1 / (w * dpr), 1 / (h * dpr));
     this.post.material.uniforms.rad.value = 4.2 * dpr;
+    const across = (w * dpr) | 0,
+      down = (h * dpr) | 0;
+    if (this.rt?.width === across && this.rt.height === down) return; // only the margin changed: new buffers would cost a phone much memory
+    this.renderer.setSize(across, down, false);
+    this.rt?.dispose();
+    this.rt = new WebGLRenderTarget(across, down, { samples: 4, type: UnsignedByteType });
   }
   // how much clay, in slab radii, the window shows from top to bottom
   span() {

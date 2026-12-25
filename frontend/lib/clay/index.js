@@ -89,15 +89,10 @@ export async function createClayPlace({
 
   const doc = host.ownerDocument,
     root = doc.createElement('div'),
-    canvas = doc.createElement('canvas'),
     credits = doc.createElement('small');
   root.className = 'nearby3d-clay';
   // fills a container that has a height, and is a square in one that has none
   style(root, { position: 'relative', width: '100%', height: '100%', aspectRatio: '1', overflow: 'hidden' });
-  style(canvas, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block', cursor: 'grab' });
-  canvas.tabIndex = 0;
-  canvas.setAttribute('role', 'img');
-  canvas.setAttribute('aria-label', label || 'A ball of clay');
   style(credits, {
     position: 'absolute',
     right: '8px',
@@ -106,10 +101,15 @@ export async function createClayPlace({
     color: '#1c1014',
     opacity: '.75',
   });
-  root.append(canvas, credits);
+  root.append(credits);
   host.appendChild(root);
 
-  let table,
+  let canvas,
+    table,
+    words = label || 'A ball of clay',
+    ball = null, // the paper and the clay of a place that is still being molded
+    tries = 0,
+    again = 0,
     turn = 0,
     job = null,
     current = null,
@@ -117,15 +117,70 @@ export async function createClayPlace({
     seen = null,
     over = false;
   const say = (status, message, error) => onState({ status, message, ...(error && { error }) });
+  /** A table on a canvas of its own. */
+  function lay() {
+    const next = doc.createElement('canvas');
+    style(next, { position: 'absolute', inset: '0', width: '100%', height: '100%', display: 'block', cursor: 'grab' });
+    next.tabIndex = 0;
+    next.setAttribute('role', 'img');
+    next.setAttribute('aria-label', words);
+    root.insertBefore(next, credits);
+    try {
+      table = createTable(next, {
+        animate,
+        zoom,
+        margin,
+        coarse: Math.max(0, tries - 1), // too little memory can be the reason, so a second try takes less
+        onSettled() {
+          tries = 0;
+          say('ready', `${current.name || 'The place'} is ready.`);
+        },
+        onLost: rescue,
+      });
+    } catch (e) {
+      next.remove();
+      throw e;
+    }
+    const focus = canvas && doc.activeElement === canvas;
+    canvas?.remove();
+    canvas = next;
+    if (focus) next.focus({ preventScroll: true });
+  }
+  const stopped = (cause) => Object.assign(new Error('The browser stopped the 3D graphics. Load the page again.', { cause }), { code: 'webgl' });
+  /**
+   * A browser can take the 3D graphics away, most of all on a phone while another app or another part of the page is in front.
+   * The old canvas then keeps its last picture, or none, whatever is put on the table. So go on with a new one.
+   * @returns can the table draw again?
+   */
+  function rescue(cause) {
+    if (over) return false;
+    clearTimeout(again);
+    const old = table;
+    if (tries++ < 4)
+      try {
+        lay();
+        try {
+          old.dispose();
+        } catch {} // it has lost everything already
+        if (ball) table.scoop(ball);
+        else if (seen) {
+          table.show(seen);
+          warm(seen, made);
+        }
+        return true;
+      } catch (e) {
+        cause = e;
+      }
+    canvas.style.visibility = 'hidden'; // never the old place under the name of a new one
+    if (tries < 4) again = setTimeout(() => requestAnimationFrame(() => table.lost && rescue(cause)), tries * 600); // a page in the background gets no frames, and no new canvas
+    else {
+      const e = stopped(cause);
+      say('error', e.message, e);
+    }
+    return false;
+  }
   try {
-    table = createTable(canvas, {
-      animate,
-      zoom,
-      margin,
-      onSettled() {
-        say('ready', `${current.name || 'The place'} is ready.`);
-      },
-    });
+    lay();
   } catch (e) {
     root.remove();
     throw Object.assign(new Error('This browser did not start 3D graphics.', { cause: e }), { code: 'webgl' });
@@ -134,6 +189,7 @@ export async function createClayPlace({
   function dispose() {
     if (over) return;
     over = true;
+    clearTimeout(again);
     job?.abort(new DOMException('The clay place was removed.', 'AbortError'));
     signal?.removeEventListener('abort', dispose);
     table.dispose();
@@ -151,34 +207,39 @@ export async function createClayPlace({
     if (over) throw new Error('This clay place was removed.');
     order(options);
     job?.abort(new DOMException('Another place came first.', 'AbortError'));
-    const again = !!current && options.place === current.place && table.shown === seen,
+    if (table.lost) tries = 0; // the table asks for a new canvas in its next frame
+    const same = !!current && options.place === current.place && table.shown === seen,
       mine = ++turn,
       stop = (job = new AbortController()),
       making = mold(options, stop.signal);
     say('molding', options.place ? 'Molding the clay.' : 'Reading the map and molding the clay.');
-    if (!again) table.scoop({ paper: options.paper || options.place?.paper, base: options.base || options.place?.base });
+    ball = same ? null : { paper: options.paper || options.place?.paper, base: options.base || options.place?.base };
+    if (ball) table.scoop(ball);
     let shape;
     try {
       shape = await making.shape;
     } catch (e) {
       if (mine === turn && !over && e.name !== 'AbortError') {
-        const last = table.shown;
-        if (last && !again) {
-          table.show(last); // put the last place back. If its soft light was cut off, work on that again
-          if (!made.lit) warm(last, mold(made.options, (job = new AbortController()).signal));
+        ball = null;
+        if (seen && !same) {
+          table.show(seen); // put the last place back. If its soft light was cut off, work on that again
+          if (!made.lit) warm(seen, mold(made.options, (job = new AbortController()).signal));
         }
         say('error', e.message, e);
       }
       throw e;
     }
     if (mine !== turn || over) throw new DOMException('Another place came first.', 'AbortError');
+    if (table.lost && tries > 3) throw stopped();
     const memento = makeMemento(shape.info, shape.mesh);
+    ball = null;
     current = clay(shape.info);
     say('sculpting', `Sculpting ${current.name || 'the place'}.`);
-    table.show(memento, again);
+    table.show(memento, same);
     seen = memento;
     warm(memento, making);
-    canvas.setAttribute('aria-label', options.label || label || `A clay model of ${current.name || 'a building'} that you can spin`);
+    words = options.label || label || `A clay model of ${current.name || 'a building'} that you can spin`;
+    canvas.setAttribute('aria-label', words);
     credits.replaceChildren(
       ...(credit
         ? current.credit.flatMap(({ text, url }, i) => {
@@ -202,10 +263,17 @@ export async function createClayPlace({
     /** Turn the model, in radians. */
     turn: (yaw, pitch = 0) => table.turn(yaw, pitch),
     /** Keep this much room free, in pixels, for words and buttons that lie over the clay. */
-    setMargin: (margin) => table.setMargin(margin),
+    setMargin(next) {
+      margin = { ...margin, ...next };
+      table.setMargin(margin);
+    },
     /** A picture to share, as a Blob. */
     async toImage(options) {
       await made?.light;
+      if (table.lost) {
+        tries = 0;
+        if (!rescue()) throw stopped();
+      }
       return table.image(options);
     },
     /** The model as GLB bytes, for a game engine or another app. */

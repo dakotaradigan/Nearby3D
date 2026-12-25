@@ -12,9 +12,11 @@ const eye = (m) => (m.top > 1.8 ? 0.25 : m.info.look?.type === 'house' ? 0.3 : 0
  * @param animate false shows each place at once, with no sculpting and no drift
  * @param zoom true gives the canvas every gesture. By default a page still scrolls when a finger or a wheel moves up and down
  * @param margin pixels to keep free around the clay: { top, right, bottom, left }
+ * @param coarse 1 or 2 starts with fewer pixels
  * @param onSettled called when a place is sculpted and can be pressed
+ * @param onLost called when somebody looks, but this table can't draw any more: the browser took the 3D graphics away, or drawing failed
  */
-export function createTable(canvas, { animate = true, zoom: grab = false, margin = {}, onSettled = () => {} } = {}) {
+export function createTable(canvas, { animate = true, zoom: grab = false, margin = {}, coarse = 0, onSettled = () => {}, onLost = () => {} } = {}) {
   const calm = !animate || matchMedia('(prefers-reduced-motion:reduce)').matches,
     stage = new ClayStage(canvas),
     U = stage.U,
@@ -43,9 +45,9 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
     rest = 0.42,
     lastStep = -1,
     last = 0,
-    coarse = 0,
     slow = [],
     seen = true,
+    lost = false,
     dirty = true,
     frame = 0,
     over = false;
@@ -156,7 +158,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
     U.uBoil.value = 0;
     restAt = performance.now();
     dirty = true;
-    onSettled();
+    queueMicrotask(onSettled); // a fault in the app's own code is not a fault of the drawing
   }
   function place(m, again) {
     if (shown !== m) shown?.dispose();
@@ -313,18 +315,45 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
 
   // ---------- draw only while there is something to see ----------
   function wake() {
-    if (frame || over || !seen || document.hidden) return;
+    seen ||= inView(); // the observer answers late, and on a phone perhaps never
+    if (frame || over || !seen) return;
     last = performance.now();
     frame = requestAnimationFrame(loop);
   }
   function loop(ms) {
     frame = 0;
-    step(ms);
-    if (busy() && !over && seen && !document.hidden) frame = requestAnimationFrame(loop);
+    let trouble;
+    try {
+      if (!isLost()) step(ms);
+    } catch (e) {
+      lost = true;
+      trouble = e;
+    }
+    if (lost) return onLost(trouble);
+    // `step` can have asked for a frame already. Two loops at once would make a slow phone slower
+    if (busy() && !frame && !over && seen) frame = requestAnimationFrame(loop); // a hidden page gets no frames
   }
-  const eyes = new IntersectionObserver(([e]) => ((seen = e.isIntersecting), wake()));
+  const inView = () => {
+    const { width, height, top, right, bottom, left } = canvas.getBoundingClientRect();
+    return width > 0 && height > 0 && bottom > 0 && right > 0 && top < innerHeight && left < innerWidth;
+  };
+  // do not wait for a frame that was asked for before the page or the canvas went away: it may never come
+  const restart = () => {
+    cancelAnimationFrame(frame);
+    frame = 0;
+    wake();
+  };
+  const look = () => {
+    if (!seen || document.hidden) stage.rest();
+    restart();
+  };
+  // several changes can come at once, and only the last one counts
+  const eyes = new IntersectionObserver((changes) => ((seen = changes.at(-1).isIntersecting), look()));
   eyes.observe(canvas);
-  document.addEventListener('visibilitychange', wake, { signal });
+  document.addEventListener('visibilitychange', look, { signal });
+  // once is enough: a canvas that the browser gives back is empty, so a new one is as good
+  const isLost = () => (lost ||= stage.lost);
+  canvas.addEventListener('webglcontextlost', () => ((lost = true), wake()), { signal });
   resize();
 
   return {
@@ -343,7 +372,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
         if (calm) hide(true);
         t0 = performance.now();
       } else if (phase === 'lump' && base) stage.ballU.value.set(base);
-      wake();
+      restart();
     },
     /** Sculpt `m` as soon as the ball of clay is ready. `again`: the same place with another look, so only the building is worked again. */
     show(m, again) {
@@ -362,7 +391,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
         phase = calm ? 'lump' : 'gone';
         t0 = performance.now();
       }
-      wake();
+      restart();
     },
     /** Let the soft light sink in. It is ready a little later than the shape. */
     warm(m, light) {
@@ -374,6 +403,10 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
     setMargin(next) {
       margin = { ...margin, ...next };
       resize();
+    },
+    /** Did the browser take the 3D graphics away? */
+    get lost() {
+      return isLost();
     },
     /** The last place that was put on the table. */
     get shown() {
