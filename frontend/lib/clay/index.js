@@ -1,6 +1,7 @@
 // Real places as little clay mementos. See docs/clay.md.
 import { address, ask } from './client.js';
 export { createClayMap, findTowns } from './map.js';
+export { SIGNS } from './signs.js';
 
 /** Turn what a developer passes in into an order for the maker. */
 function order({ place, latitude, longitude, accuracy, heading, building, name, look, paper, base, tiles }) {
@@ -32,6 +33,7 @@ const clay = (info, extra) => ({
   credit: info.credit,
   facts: info.facts,
   look: info.look,
+  shops: info.place.shops || [],
   mapped: info.mapped,
   paper: info.paper,
   base: info.base,
@@ -45,9 +47,10 @@ async function glb(made) {
 /**
  * The buildings around a position, best guess first, so a person can tap the right one.
  * `sure` is false when the position is too rough to tell the first two apart.
+ * With `shops: true` each building also has the shops and other places inside it. This takes a second or more in a city center.
  */
-export async function findBuildings({ latitude, longitude, accuracy, heading, limit, tiles, signal } = {}) {
-  return ask({ find: { latitude, longitude, accuracy, heading, limit, tiles: address(tiles) } }, signal);
+export async function findBuildings({ latitude, longitude, accuracy, heading, limit, shops, tiles, signal } = {}) {
+  return ask({ find: { latitude, longitude, accuracy, heading, limit, shops, tiles: address(tiles) } }, signal);
 }
 
 /** Mold a place without showing it: for a game, a 3D scene of your own, or a server. */

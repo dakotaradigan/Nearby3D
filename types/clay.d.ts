@@ -50,6 +50,18 @@ export interface ClayAppearance {
 export type ClaySource = ClayAppearance &
   ({ place: ClayPlaceData } | (ClayPosition & { place?: undefined; /** A building id from `findBuildings`. Defaults to the closest one. */ building?: string }));
 
+/** A shop, or another place that people visit, inside a building. */
+export interface NearbyShop {
+  name: string;
+  /** What it is, in a few words: "Coffee shop", "Movie theater". */
+  kind: string;
+  /** The key of its sign in `SIGNS`: "coffee", "movies". */
+  sign: string;
+}
+
+/** For each `sign`: its color as `#rrggbb`, and the lines of its icon as an SVG path on a 24 by 24 grid. */
+export const SIGNS: Readonly<Record<string, readonly [color: string, path: string]>>;
+
 export interface ClayPlace {
   /** The words on the base. */
   name: string;
@@ -63,6 +75,8 @@ export interface ClayPlace {
   look: ClayLook;
   /** True when the map draws the building in detail. Its shape then comes from the map, and `look` changes only its colors. */
   mapped: boolean;
+  /** What is inside the building, the best known first. Empty for the ready-made places. */
+  shops: NearbyShop[];
 }
 
 /** Pixels to keep free on each side for words and buttons that lie over the view. */
@@ -130,6 +144,11 @@ export interface NearbyBuilding {
   area: number;
   /** Polygons, then rings, then [east, north] in meters from the position. */
   outline: number[][][][];
+  /**
+   * What is inside, the best known first. `at` is [east, north] in meters from the position.
+   * Only with `shops: true`, and a moment after the first `found` on a map. `null` when the list did not load.
+   */
+  shops?: (NearbyShop & { id: string; at: [number, number] })[] | null;
 }
 
 /** Put a clay place in an element of the page. */
@@ -137,7 +156,7 @@ export function createClayPlace(options: ClayPlaceOptions): Promise<ClayView>;
 /** Mold a place without showing it. Also runs in Node. */
 export function moldClay(options: ClaySource & { signal?: AbortSignal }): Promise<ClayPlace & { toGLB(): Promise<ArrayBuffer> }>;
 /** The buildings around a position, best guess first. `sure` is false when the first two are too close to call. */
-export function findBuildings(options: ClayPosition & { limit?: number; signal?: AbortSignal }): Promise<{ sure: boolean; buildings: NearbyBuilding[] }>;
+export function findBuildings(options: ClayPosition & { limit?: number; /** Also list what is inside each building. */ shops?: boolean; signal?: AbortSignal }): Promise<{ sure: boolean; buildings: NearbyBuilding[] }>;
 
 export interface ClayMapState {
   /** found: `buildings` has the closest ones. empty: no building is close. error: the map did not answer. */
@@ -150,6 +169,8 @@ export interface ClayMapState {
   /** Up to three, the best guess first. */
   buildings: NearbyBuilding[];
   chosen: NearbyBuilding | null;
+  /** The shop that the person picked, inside `chosen`. */
+  shop: (NearbyShop & { id: string }) | null;
 }
 
 export interface ClayMapMargin extends ClayMargin {
@@ -161,8 +182,8 @@ export interface ClayMap {
   readonly element: HTMLElement;
   /** Put the person at a position, fly there, and find the closest buildings. */
   stand(position: { latitude: number; longitude: number; accuracy?: number | null; heading?: number | null }): Promise<{ sure: boolean; buildings: NearbyBuilding[] } | null>;
-  /** Pick one of the buildings that were found. */
-  choose(id: string): void;
+  /** Pick one of the buildings that were found, and with `shopId` also a shop inside it. */
+  choose(id: string, shopId?: string): void;
   /** Take the person and the buildings off the map. */
   clear(): void;
   /** Fly to a position. `across` is how many meters the shorter side of the map shows. */

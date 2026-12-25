@@ -21,6 +21,49 @@ const decode = (data, name) => {
   return { extent: l ? l.extent : 4096, features };
 };
 
+// A tile of a city center lists 30,000 places in 40 MB, mostly addresses and sources. Read only what the maker needs, and skip over the rest.
+const NEEDED = new Set(['id', '@name', 'basic_category', 'taxonomy', 'confidence', 'operating_status', 'brand']);
+const number = { 2: 'readFloat', 3: 'readDouble', 4: 'readVarint', 5: 'readVarint', 6: 'readSVarint', 7: 'readBoolean' };
+export function decodePlaces(data) {
+  const pbf = new Pbf(data || new Uint8Array()),
+    keys = [],
+    values = [],
+    at = [],
+    features = [];
+  let extent = 4096;
+  const value = (i) => {
+    pbf.pos = values[i];
+    return pbf.readMessage((tag, out) => (out.v = tag === 1 ? pbf.readString() : pbf[number[tag]]()), {}).v;
+  };
+  pbf.readFields((tag) => {
+    if (tag !== 3) return;
+    pbf.readMessage((part) => {
+      if (part === 2) at.push(pbf.pos);
+      else if (part === 3) keys.push(pbf.readString());
+      else if (part === 4) values.push(pbf.pos);
+      else if (part === 5) extent = pbf.readVarint();
+    });
+  });
+  for (const pos of at) {
+    const tags = [],
+      props = {};
+    let geom;
+    pbf.pos = pos;
+    pbf.readMessage((tag) => {
+      if (tag === 2) pbf.readPackedVarint(tags);
+      else if (tag === 4) {
+        const end = pbf.readVarint() + pbf.pos;
+        pbf.readVarint(); // "move to", once
+        geom = [[[pbf.readSVarint(), pbf.readSVarint()]]];
+        pbf.pos = end;
+      }
+    });
+    for (let i = 0; i < tags.length; i += 2) if (NEEDED.has(keys[tags[i]])) props[keys[tags[i]]] = value(tags[i + 1]);
+    if (geom) features.push({ type: 1, props, geom });
+  }
+  return { extent, features };
+}
+
 /**
  * A tile source has one method: layer(theme, x, y, name, z) -> { extent, features: [{ type, props, geom }] }.
  * `z` defaults to the finest zoom of the theme. This one reads Overture's own files. A page that may not call other hosts can bring a source of its own.
@@ -44,15 +87,16 @@ export function overture(base) {
       return made;
     };
   const file = (theme) => (files[theme] ||= new PMTiles(`${base}/${theme}.pmtiles`));
-  const tile = (theme, x, y, z) =>
-    once(tiles, `${theme}/${z}/${x}/${y}`, () =>
-      file(theme)
-        .getZxy(z, x, y)
-        .then((r) => r && new Uint8Array(r.data)),
-    );
+  const read = async (theme, x, y, z) => {
+    const r = await file(theme).getZxy(z, x, y);
+    return r && new Uint8Array(r.data);
+  };
+  const tile = (theme, x, y, z) => once(tiles, `${theme}/${z}/${x}/${y}`, () => read(theme, x, y, z));
   return {
     layer: (theme, x, y, name, z = ZOOM[theme]) =>
-      once(layers, `${theme}/${z}/${x}/${y}/${name}`, () => tile(theme, x, y, z).then((d) => decode(d, name))),
+      once(layers, `${theme}/${z}/${x}/${y}/${name}`, () =>
+        theme === 'places' ? read(theme, x, y, z).then(decodePlaces) : tile(theme, x, y, z).then((d) => decode(d, name)),
+      ),
   };
 }
 

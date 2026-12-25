@@ -14,7 +14,7 @@
 <body class="molding">
 <main id="clay">
   <div id="view" class="fill"></div>
-  <header id="title"><h1 id="name">Any building in clay</h1><p id="line" role="status">Warming up the clay.</p></header>
+  <header id="title"><h1 id="name">Any building in clay</h1><p id="line" role="status">Warming up the clay.</p><div class="slide" id="shops" role="list" aria-label="In this building" hidden></div></header>
   <footer id="foot">
     <p id="hint">Drag to spin. Tap to press the clay.</p>
     <div class="slide" id="picks" role="group" aria-label="Ready-made places"></div>
@@ -37,6 +37,7 @@
   <footer id="findfoot">
     <div class="row" id="start"><button class="pill main" id="gps" type="button">Use my location</button><button class="pill" id="back" type="button">Back to the clay</button></div>
     <section class="sheet" id="card" aria-labelledby="is" hidden><h2 id="is" tabindex="-1">Is it this one?</h2><div id="who" role="group" aria-label="The closest buildings"></div>
+      <div id="inside"><p id="insideline"></p><div class="slide" id="tags" role="group" aria-label="In this building"></div></div>
       <button class="pill main" id="take" type="button">Yes, make it in clay</button><button class="pill" id="again" type="button">Pick another spot</button></section>
     <small>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, <a href="https://www.geonames.org/">GeoNames</a></small>
   </footer>

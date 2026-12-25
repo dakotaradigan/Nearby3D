@@ -4,6 +4,7 @@ import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { join, shade, soften } from './pack.js';
 import { closest, gather } from './place.js';
+import { inside, signs as signsOf } from './shops.js';
 import { draw } from './street.js';
 import { newest, overture } from './tiles.js';
 
@@ -71,10 +72,11 @@ const lookup = async (where) => {
   return { map, lat, lon, list, sure };
 };
 
-/** The buildings around a position, best guess first. */
+/** The buildings around a position, best guess first. With `shops`, also the shops and other places inside each one. */
 export const find = (where) =>
   onMap(async () => {
-    const { list, sure } = await lookup(where);
+    const { map, lat, lon, list, sure } = await lookup(where),
+      shops = where.shops && (await inside(map, lat, lon, 130, list));
     return {
       sure,
       buildings: list.slice(0, where.limit || 12).map((b) => ({
@@ -84,6 +86,7 @@ export const find = (where) =>
         height: parseFloat(b.props.height) || null,
         area: Math.round(b.size),
         outline: b.polys.map((p) => p.map((r) => r.map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]))),
+        ...(shops && { shops: shops.get(b.id) || [] }),
       })),
     };
   });
@@ -98,9 +101,14 @@ export const collect = (where) =>
         'no-building',
         where.building ? 'That building is not near this position.' : 'The map shows no building within 120 metres of this position.',
       );
-    const place = await gather(map, lat, lon, hit, { seenFrom: hit.distance < 1 ? null : [0, 0] });
-    return { ...place, name: hit.name || place.street || '', credit: MAP_CREDIT };
+    const place = await gather(map, lat, lon, hit, { seenFrom: hit.distance < 1 ? null : [0, 0] }),
+      reach = 15 + Math.max(...hit.polys.flatMap((p) => p[0].map((q) => Math.hypot(...q)))),
+      shops = (await inside(map, lat, lon, reach, list).catch(() => new Map())).get(hit.id) || [];
+    return { ...place, name: hit.name || place.street || '', shops: shops.map(({ name, sign, kind }) => ({ name, sign, kind })), credit: MAP_CREDIT };
   });
+
+/** The shops and other places in one tile of the street map, the best known first. */
+export const signs = ({ x, y, tiles }) => onMap(async () => signsOf(await source(tiles), x, y));
 
 /** One tile of the street map, ready to draw. */
 export const street = ({ x, y, z, tiles }) => onMap(async () => draw(await source(tiles), x, y, z));

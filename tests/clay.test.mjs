@@ -5,7 +5,10 @@ import fs from "node:fs";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as nearby3d from "nearby3d";
 import * as places from "nearby3d/places";
-import { createClayMap, createClayPlace, findBuildings, findTowns, moldClay } from "nearby3d/clay";
+import { PbfWriter } from "pbf";
+import { createClayMap, createClayPlace, findBuildings, findTowns, moldClay, SIGNS } from "nearby3d/clay";
+import { inside, shop, signs } from "../frontend/lib/clay/maker/shops.js";
+import { decodePlaces } from "../frontend/lib/clay/maker/tiles.js";
 import { buildClay } from "../scripts/build-clay.mjs";
 
 const file = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
@@ -113,6 +116,51 @@ test("a town is found by the start of its name, without its accents, the largest
   assert.deepEqual(await names("  "), []);
   const [{ latitude, longitude }] = await findTowns("Nairobi");
   assert(Math.abs(latitude + 1.28) < 0.1 && Math.abs(longitude - 36.82) < 0.1);
+});
+
+const onMap = (name, basic_category, more = {}) => ({ id: name, "@name": name, basic_category, confidence: .9, ...more });
+
+test("shops are places to walk into that are open, and each has a sign", () => {
+  const { name, kind, sign } = shop({ props: onMap("Elliott Bay", "books_music_and_video_store", { taxonomy: '{"primary": "bookstore"}' }) });
+  assert.deepEqual([name, kind, sign], ["Elliott Bay", "Bookstore", "books"]);
+  assert.equal(shop({ props: onMap("Grace", "christian_place_of_worship", { taxonomy: '{"primary":"baptist_place_of_worship"}' }) }).kind, "Church");
+  for (const props of [
+    onMap("Closed", "coffee_shop", { operating_status: "permanently_closed" }), onMap("Doubtful", "coffee_shop", { confidence: .4 }), onMap("", "coffee_shop"),
+    onMap("A lawyer", "attorney_or_law_firm"), onMap("A therapist", "wellness_service", { taxonomy: '{"primary": "massage_therapy"}' }), onMap("No kind", undefined),
+  ]) assert.equal(shop({ props }), null, props.id);
+  const source = fs.readFileSync(new URL("../frontend/lib/clay/maker/shops.js", import.meta.url), "utf8").match(/const SIGN = [^]*?\n\);/)[0];
+  const used = [...source.matchAll(/^    (\w+): [`']/gm)].map(([, key]) => key);
+  assert.deepEqual(used.sort(), Object.keys(SIGNS).sort());
+  for (const [color, path] of Object.values(SIGNS)) assert(/^#[0-9a-f]{6}$/.test(color) && /^M[-\d.]/.test(path));
+});
+
+test("a shop belongs to the building around it, or to the one a few steps away", async () => {
+  // one tile at 0°, 0°: a unit is about 0.6 m
+  const at = (x, y, props) => ({ type: 1, props, geom: [[[x, y]]] }), square = x => [[[x, -10], [x + 20, -10], [x + 20, 10], [x, 10], [x, -10]]];
+  const tile = { extent: 4096, features: [
+    at(4090, 5, onMap("Starbucks Coffee Company", "coffee_shop")), at(4090, 6, onMap("Starbucks", "coffee_shop", { confidence: .95, brand: '{"names":{"primary":"Starbucks"}}' })),
+    at(4090, 7, onMap("Regal", "movie_theater")), at(4040, 5, onMap("Far away", "bar")),
+  ] };
+  const source = { layer: async (theme, x, y) => (x === 8191 && y === 8192 ? tile : null) };
+  const found = await inside(source, 0, 0, 100, [{ id: "a", polys: [square(-14)] }, { id: "b", polys: [square(40)] }]);
+  assert.deepEqual([...found.keys()], ["a"]);
+  assert.deepEqual(found.get("a").map(({ name }) => name), ["Starbucks", "Regal"], "one of the two names of the same shop is enough");
+  assert.deepEqual((await signs(source, 8191, 8192)).map(([, name, sign]) => [name, sign])[0], ["Starbucks", "coffee"]);
+});
+
+test("a map tile with places keeps only the facts that the maker needs", () => {
+  const pbf = new PbfWriter(), keys = ["@name", "websites", "confidence"], words = ["Oriental Theatre", "https://example.com"];
+  pbf.writeMessage(3, (_, layer) => {
+    layer.writeVarintField(15, 2);
+    layer.writeStringField(1, "place");
+    layer.writeMessage(2, (_, feature) => { feature.writePackedVarint(2, [0, 0, 1, 1, 2, 2]); feature.writeVarintField(3, 1); feature.writePackedVarint(4, [9, 50, 34]); });
+    for (const key of keys) layer.writeStringField(3, key);
+    for (const word of words) layer.writeMessage(4, (_, value) => value.writeStringField(1, word));
+    layer.writeMessage(4, (_, value) => value.writeDoubleField(3, .77));
+    layer.writeVarintField(5, 4096);
+  });
+  assert.deepEqual(decodePlaces(pbf.finish()), { extent: 4096, features: [{ type: 1, props: { "@name": "Oriental Theatre", confidence: .77 }, geom: [[[25, 17]]] }] });
+  assert.deepEqual(decodePlaces(null).features, []);
 });
 
 test("the example pages share one import map, and both servers allow exactly that one", () => {

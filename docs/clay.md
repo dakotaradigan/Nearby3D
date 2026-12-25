@@ -37,6 +37,8 @@ const { sure, buildings } = await findBuildings({ ...position, limit: 3 });
 await clay.show({ ...position, building: buildings[0].id });
 ```
 
+Few buildings have a name on the map. The shops inside help people to see which one is right. See [below](#shops-in-a-building).
+
 Ask for the location only after the person taps a button. [`createLocationTracker`](location.md) does this for you.
 
 ## Ask "Where are you?"
@@ -48,10 +50,10 @@ import { createClayMap, findTowns } from "nearby3d";
 
 const map = await createClayMap({
   container: "#map",
-  onState({ status, message, position, buildings, chosen }) {
+  onState({ status, message, position, buildings, chosen, shop }) {
     line.textContent = message;
     makeButton.disabled = status !== "found";
-    makeButton.onclick = () => clay.show({ ...position, building: chosen.id });
+    makeButton.onclick = () => clay.show({ ...position, building: chosen.id, name: shop?.name });
   },
 });
 
@@ -63,13 +65,35 @@ map.go({ ...town, across: 1600 });
 | Function | Use it to |
 | --- | --- |
 | `stand(position)` | Fly to the person, and show the closest buildings, up to three. A tap on the map does the same. |
-| `choose(id)`, `clear()` | Pick one of these buildings, or take them away. |
+| `choose(id, shopId)`, `clear()` | Pick one of these buildings, with or without a shop inside it, or take them away. |
 | `go({ latitude, longitude, across })`, `goHome()` | Fly to a place, or out to the whole world. `across` is in meters. |
 | `zoom(2)`, `setMargin(margin)`, `dispose()` | Zoom in, keep room for your own buttons, and remove the map. |
 
 The options are `container`, `latitude`, `longitude`, `across`, `margin`, `label`, `credit`, `tiles`, `onState`, and `signal`. `status` is `looking`, `found`, `empty`, or `error`. Arrow keys, plus, minus, and Enter also work on the map.
 
+Close to the ground, the map shows shops and other places as small signs: a cup, a film clapper, a book. A tap on a sign picks its building, and `shop` in the state is then `{ id, name, kind, sign }`.
+
 `findTowns(text, { limit })` knows 13,555 towns with 30,000 people or more. The list is part of the package, so the text goes to no server.
+
+## Shops in a building
+
+The clay place, the map, and `findBuildings` can tell what is inside a building:
+
+```js
+import { SIGNS } from "nearby3d";
+
+clay.current.shops;
+// [{ name: "Oriental Theatre", kind: "Movie theater", sign: "movies" }, …], the best known first
+
+const { buildings } = await findBuildings({ ...position, shops: true });
+buildings[0].shops; // the same, with an id and a position
+
+const [color, path] = SIGNS[clay.current.shops[0].sign]; // an SVG path on a 24 by 24 grid
+```
+
+On `createClayMap`, `chosen.shops` follows a moment after the first `found`, in a second call of `onState`. It is `undefined` until then, `[]` when the map knows none, and `null` when the list did not load.
+
+The list has places that people walk into, such as shops, restaurants, cinemas, hotels, and museums. It leaves out offices, home businesses, places that the map marks as closed, and places that the map is not sure about. A shop can still be out of date, or in the building next door. In a city center the list of one map tile is up to 8 MB, so ask for shops only when you show them.
 
 ## Options
 
@@ -162,7 +186,7 @@ Outlines, streets, water, and most trees come from the map. Heights do too, wher
 
 Places come from [Overture Maps](https://overturemaps.org/), which includes OpenStreetMap. The browser downloads map tiles that each cover 1 to 5 km directly from Overture's public storage. The exact position stays on the device, but the storage host sees the IP address and which tiles were read.
 
-**Keep the credit.** The data is under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). `createClayPlace` shows "© OpenStreetMap contributors, Overture Maps" in a corner. Pictures from `toImage()` do not contain the credit, so put it next to them. The GLB stores it. `createClayMap` also credits [GeoNames](https://www.geonames.org/) for the towns.
+**Keep the credit.** The data is under the [Open Database License](https://opendatacommons.org/licenses/odbl/1-0/). Shops come from other sources with [their own licenses](https://docs.overturemaps.org/attribution/). `createClayPlace` shows "© OpenStreetMap contributors, Overture Maps" in a corner. Pictures from `toImage()` do not contain the credit, so put it next to them. The GLB stores it. `createClayMap` also credits [GeoNames](https://www.geonames.org/) for the towns.
 
 Overture's storage is free and has no uptime promise. For a busy app, copy `buildings.pmtiles`, `transportation.pmtiles`, `base.pmtiles`, and `places.pmtiles` from one [release](https://docs.overturemaps.org/) to storage of your own that allows range requests and CORS. Then pass `tiles: "https://your.example/folder"`.
 

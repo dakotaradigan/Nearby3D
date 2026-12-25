@@ -1,5 +1,5 @@
 /* The example app's home page: a clay map of the world, and the building that you pick on it. It uses only the package's public functions. */
-import { createClayMap, createClayPlace, findTowns } from "./lib/clay/index.js";
+import { createClayMap, createClayPlace, findTowns, SIGNS } from "./lib/clay/index.js";
 import { annankatu24, dicksDriveIn, helsinginPystygrilli, helsinkiCathedral, pikePlaceMarket, smithTower, spaceNeedle } from "./lib/clay/places.js";
 import { createLocationTracker, isLocationSupported } from "./lib/location.js";
 
@@ -15,16 +15,25 @@ const READY = [
 
 const $ = id => document.getElementById(id);
 const el = (tag, props = {}, ...kids) => { const node = Object.assign(document.createElement(tag), props); node.append(...kids); return node; };
+const draw = (tag, attributes, ...kids) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v); node.append(...kids); return node; };
+function sign(kind) {
+  const [color, lines] = SIGNS[kind], picture = draw("svg", { viewBox: "0 0 24 24", "aria-hidden": "true", class: "sign" }, draw("path", { d: lines }));
+  picture.style.setProperty("--c", color);
+  return picture;
+}
+/** A shop or another place in a building: its sign, its name and what it is. */
+const tag = (kind, shop, props) => el(kind, { className: "tag", ...props }, sign(shop.sign), el("b", { textContent: shop.name }), el("span", { textContent: shop.kind }));
 
 // ---------- the clay ----------
-let view, shown = null; // shown: { about, own, look, words }
+let view, shown = null; // shown: { about, own, title, look, words }
 
 /** Put a place on the table. `about` is the line below its name. */
-async function show(options, { about, own = null, key = "" }) {
+async function show(options, { about, own = null, title, key = "" }) {
   for (const node of $("picks").children) node.setAttribute("aria-pressed", String(node.dataset.key === key));
   $("name").textContent = options.name || options.place?.name || "Your building";
   $("line").textContent = "Molding the clay.";
   $("hint").className = "";
+  $("shops").hidden = true;
   document.body.className = "molding";
   $("credit").replaceChildren();
   try {
@@ -36,7 +45,7 @@ async function show(options, { about, own = null, key = "" }) {
     $("line").textContent = error.message;
     return;
   }
-  shown = { about, own, look: {} };
+  shown = { about, own, title, look: {} };
   label();
 }
 function onState({ status }) {
@@ -46,8 +55,11 @@ function label() {
   const { current } = view, guessed = current.facts.guessed.some(fact => /colors/i.test(fact));
   const from = !current.mapped ? "The outline comes from the map. The rest is a guess that you can fix."
     : guessed ? "The shape comes from the map. The colors are a guess." : "The shape and the colors come from the map.";
-  $("name").textContent = current.place.name || "Your building";
+  $("name").textContent = shown.title || current.place.name || "Your building";
   $("line").textContent = shown.about || from;
+  const shops = [...current.shops].sort((a, b) => (b.name === shown.title) - (a.name === shown.title)), more = shops.length - 8;
+  $("shops").hidden = !shops.length;
+  $("shops").replaceChildren(...shops.slice(0, more > 1 ? 8 : 9).map(shop => tag("div", shop, { role: "listitem" })), ...(more > 1 ? [el("button", { type: "button", className: "tag", textContent: `${more} more`, onclick: () => $("real").click() })] : []));
   document.body.className = "";
   $("wrong").hidden = !shown.own;
   $("credit").replaceChildren(...current.credit.flatMap(({ text, url }, i) => [i ? ", " : "", el("a", { href: url, textContent: text.replace(" contributors", "") })]));
@@ -68,8 +80,8 @@ const clayMargin = () => {
   return { top: box("title").bottom, bottom: side ? 20 : innerHeight - box($("fixer").hidden ? "foot" : "fix").top, right: side ? 364 : 0 };
 };
 const mapMargin = () => {
-  const zoom = box("zoom"), wide = innerWidth >= 980;
-  return { top: wide ? 0 : box("asking").bottom, bottom: innerHeight - box("findfoot").top, left: wide ? 424 : 0, avoid: [[zoom.left, zoom.top, zoom.right, zoom.bottom]] };
+  const wide = innerWidth >= 980, over = wide ? ["zoom", "asking"] : ["zoom"];
+  return { top: wide ? 0 : box("asking").bottom, bottom: innerHeight - box("findfoot").top, left: wide ? 424 : 0, avoid: over.map(id => { const { left, top, right, bottom } = box(id); return [left, top, right, bottom]; }) };
 };
 const layout = () => { if ($("find").hidden) view?.setMargin(clayMargin()); else map?.setMargin(mapMargin()); };
 const sizes = new ResizeObserver(layout);
@@ -95,8 +107,8 @@ function closeMap() {
   $("clay").hidden = false;
   layout();
 }
-function onMap({ status, message, position, buildings, chosen }) {
-  spot = { position, buildings, chosen };
+function onMap({ status, message, position, buildings, chosen, shop }) {
+  spot = { position, buildings, chosen, shop };
   $("askline").textContent = message;
   if (status === "error" && buildings.length) return;
   const found = status === "found", first = found && $("card").hidden;
@@ -106,23 +118,34 @@ function onMap({ status, message, position, buildings, chosen }) {
   if (found) drawChoices();
   if (first) $("is").focus({ preventScroll: true });
 }
+/** What people call a building: the shop that was tapped, its own name, or the best known shop if there are only a few. */
+const nameOf = ({ name, shops }, tapped) => tapped?.name || name || (shops?.length < 4 && shops[0]?.name) || "";
 function drawChoices() {
-  $("who").replaceChildren(...spot.buildings.map((building, i) => {
-    const { id, name, distance, height, outline } = building;
+  const { buildings, chosen, shop } = spot, held = [...$("card").querySelectorAll("#who button, #tags button")].indexOf(document.activeElement);
+  $("who").replaceChildren(...buildings.map((building, i) => {
+    const { id, distance, outline, shops } = building, name = nameOf(building, building === chosen && shop), kinds = [...new Set(shops?.map(s => s.sign))].slice(0, shops?.length > 3 ? 2 : 3);
     const node = el("button", { type: "button", onclick: () => map.choose(id) }, plan(outline), `${i + 1}. ${name || (i ? "Next one" : "Closest")}`,
-      el("span", { textContent: distance < 1 ? "You are in it" : `${distance} m away${height ? `, ${Math.round(height)} m tall` : ""}` }));
-    node.setAttribute("aria-pressed", String(building === spot.chosen));
+      el("span", { textContent: distance < 1 ? "You are in it" : `${distance} m away` }));
+    if (kinds.length) node.append(el("span", { className: "kinds", ariaLabel: `${shops.length} inside` }, ...kinds.map(sign), shops.length > kinds.length ? `+${shops.length - kinds.length}` : ""));
+    node.setAttribute("aria-pressed", String(building === chosen));
     return node;
   }));
+  const { shops } = chosen, list = shop ? [shop, ...(shops || []).filter(({ id }) => id !== shop.id)] : shops || [];
+  $("insideline").textContent = list.length ? "What is in it? Tap one to use its name."
+    : shops ? "The map does not know what is in this building." : shops === null ? "The list of shops did not load." : "Looking for shops inside.";
+  $("tags").hidden = !list.length;
+  $("tags").replaceChildren(...list.slice(0, 40).map(item => {
+    const mine = item.id === shop?.id, node = tag("button", item, { type: "button", onclick: () => map.choose(chosen.id, mine ? undefined : item.id) });
+    node.setAttribute("aria-pressed", String(mine));
+    return node;
+  }));
+  if (held >= 0) $("card").querySelectorAll("#who button, #tags button")[held < buildings.length ? held : buildings.length]?.focus({ preventScroll: true });
 }
 /** The outline of a building, as a small picture. */
 function plan(outline) {
   const points = outline.flatMap(polygon => polygon[0]), low = [0, 1].map(k => Math.min(...points.map(p => p[k]))), high = [0, 1].map(k => Math.max(...points.map(p => p[k])));
   const size = Math.max(high[0] - low[0], high[1] - low[1]) * 1.1 || 1, middle = [0, 1].map(k => (low[k] + high[k]) / 2);
-  const make = (tag, attributes) => { const node = document.createElementNS("http://www.w3.org/2000/svg", tag); for (const [k, v] of Object.entries(attributes)) node.setAttribute(k, v); return node; };
-  const svg = make("svg", { viewBox: "-.5 -.5 1 1", "aria-hidden": "true" });
-  svg.append(make("path", { "fill-rule": "evenodd", d: outline.flat().map(ring => `M${ring.map(([x, y]) => `${((x - middle[0]) / size).toFixed(3)} ${((middle[1] - y) / size).toFixed(3)}`).join("L")}Z`).join("") }));
-  return svg;
+  return draw("svg", { viewBox: "-.5 -.5 1 1", "aria-hidden": "true" }, draw("path", { "fill-rule": "evenodd", d: outline.flat().map(ring => `M${ring.map(([x, y]) => `${((x - middle[0]) / size).toFixed(3)} ${((middle[1] - y) / size).toFixed(3)}`).join("L")}Z`).join("") }));
 }
 function reset() {
   map?.clear();
@@ -170,10 +193,10 @@ $("in").onclick = () => map?.zoom(2);
 $("out").onclick = () => map?.zoom(1 / 2);
 $("globe").onclick = () => { reset(); map?.goHome(); };
 $("take").onclick = () => {
-  const { position, chosen } = spot;
+  const { position, chosen, shop } = spot, name = nameOf(chosen, shop);
   closeMap();
   reset();
-  show({ ...position, building: chosen.id, name: chosen.name || undefined }, { own: chosen.id });
+  show({ ...position, building: chosen.id, name: name || undefined }, { own: chosen.id, title: name });
 };
 
 // ---------- fix the look ----------
@@ -253,8 +276,9 @@ working("picture", async () => {
 working("model", async () => save(new File([await view.toGLB()], fileName("glb"), { type: "model/gltf-binary" })));
 
 $("real").onclick = () => {
-  const { fromMap, guessed, byHand } = view.current.facts;
-  $("lists").replaceChildren(...[["From the map", fromMap], ["Made by hand", byHand], ["Guessed by the clay maker", guessed]].filter(([, list]) => list.length)
+  const { facts: { fromMap, guessed, byHand }, shops } = view.current, inside = shops.map(({ name, kind }) => `${name} (${kind.toLowerCase()})`);
+  if (inside.length) inside.push("Shops move, so this list can be out of date.");
+  $("lists").replaceChildren(...[["From the map", fromMap], ["In this building, from the map", inside], ["Made by hand", byHand], ["Guessed by the clay maker", guessed]].filter(([, list]) => list.length)
     .map(([title, list]) => el("section", {}, el("h3", { textContent: title }), el("ul", {}, ...list.map(textContent => el("li", { textContent }))))));
   $("facts").showModal();
   $("facth").focus();

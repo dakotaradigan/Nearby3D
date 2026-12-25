@@ -21,7 +21,7 @@ const segDist = (x, y, a, b) => {
     t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
   return hyp(x - a[0] - t * dx, y - a[1] - t * dy);
 };
-const edgeDist = (rings, x, y) => Math.min(...rings.flatMap((r) => r.map((a, i) => segDist(x, y, a, r[(i + 1) % r.length]))));
+export const edgeDist = (rings, x, y) => Math.min(...rings.flatMap((r) => r.map((a, i) => segDist(x, y, a, r[(i + 1) % r.length]))));
 
 // vector tiles store all rings of a feature in one list: outer rings first, each followed by its holes
 function polygons(geom) {
