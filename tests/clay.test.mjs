@@ -177,6 +177,22 @@ test("a building carries the names that people know, and a home carries none", (
   // a small building without a class is most often a home
   assert.deepEqual(says({ use: "yes", size: 140, height: 6 }, [at("Hair by a Neighbor", "care"), at("Somebody Foods LLC", "food"), at("Doubtful Pies", "food", undefined, .77)]), []);
   assert.deepEqual(says({ use: "yes", size: 140, height: 6 }, [at("Hot Dog Stand", "food")]), ["HOT DOG STAND"]);
+  assert.deepEqual(says({ use: "retail", size: 400 }, [at("Regal Jewels Inc", "shop")]), ["REGAL JEWELS"]);
+  assert.deepEqual(says({ use: "retail", size: 400 }, [at("Regal Holdings LLC", "shop")]), []);
+});
+
+test("the shop that a person picks gets the big sign, also when it is a small one of many", () => {
+  const at = (name, sign, sure = .95, brand) => ({ name, sign, kind: sign, sure, brand, at: [name.length, 0] }), row = { use: "commercial", size: 2500, height: 7 };
+  const shops = [at("Big Burger", "food", .99, "Big Burger"), at("Taco Corner", "food"), at("Joy Garden 樂園", "food"), at("Blue Bicycle", "shop", .8), at("Nails by Ann", "care", .7)];
+  const main = picked => boards(row, shops, picked).filter(board => board.main).map(({ text, at }) => [text, at[0]]);
+  assert.deepEqual(main(), [], "no shop has the building for itself");
+  assert.equal(boards(row, shops).length, 3);
+  assert.deepEqual(main("Blue Bicycle"), [["Blue Bicycle", 12]], "the sign hangs where the shop is");
+  assert.deepEqual(main("Nails by Ann"), [["Nails by Ann", 12]]);
+  assert.deepEqual(main("Joy Garden 樂園"), [["Joy Garden", 13]], "the clay letters write the part that they can");
+  assert.deepEqual(boards(row, shops, "Blue Bicycle").map(({ text }) => text), ["Blue Bicycle", "Big Burger", "Taco Corner"]);
+  assert.deepEqual(main("Somewhere else"), []);
+  assert.deepEqual(boards({ use: "house", size: 200 }, shops, "Blue Bicycle"), [], "never on a home");
 });
 
 test("the name stands on the clay building, and a person can change it or take it down", async () => {
@@ -195,6 +211,15 @@ test("the name stands on the clay building, and a person can change it or take i
   assert.equal(foreign.names, undefined, "no sign is better than an empty one");
   assert.equal(foreign.top, bare.top);
   assert.equal((await made(undefined, { ...store, tags: { building: "house" } })).names, undefined);
+  // a long, low row of shops whose front goes in and out, with a line of trees along the street
+  const row = lot({ building: "commercial", height: "6" }, 90, 18, {
+    target: [[[[-45, -9], [-22, -9], [-22, -4], [-4, -4], [-4, -9], [12, -9], [12, -5], [30, -5], [30, -9], [45, -9], [45, 9], [-45, 9]]]],
+    points: [-40, -30, -20, -10, 0, 10, 20, 30, 40].map(x => ({ kind: "tree", x, y: -14, tags: {} })),
+  });
+  const trees = clay => Number(clay.facts.fromMap.find(fact => /tree/.test(fact))?.split(" ")[0] || 0), names = [{ text: "Taco Corner", sign: "food", main: true, at: [20, -5] }, { text: "Big Burger", sign: "food", at: [-30, -5] }];
+  const [signed, bareRow] = await Promise.all([names, []].map(boards => moldClay({ place: { ...row, boards } })));
+  assert(signed.facts.fromMap.includes("The names on the building: Taco Corner, Big Burger"), "names that are longer than the wall pieces stand on the roof");
+  assert(trees(signed) < trees(bareRow), "no tree stands in front of a name");
   assert.deepEqual(clean({ sign: { text: " A ".padEnd(90, "b"), color: "red" } }).sign, { text: `A ${"b".repeat(38)}` });
   assert.equal(clean({ sign: false }).sign, false);
 });
@@ -312,6 +337,9 @@ test("a published page takes all its files from the folder of its own version", 
   const page = pageOf(file("frontend/index.html"), "abc123"), base = page.indexOf('<base href="./abc123/">');
   assert(base > 0 && base < page.indexOf("<link") && base < page.indexOf("<script"));
   for (const [, address] of page.matchAll(/(?:href|src)="([^"]+)"/g)) assert.match(address, /^(\.\/|https:\/\/)/, address);
+  // an old page reads the newest version from the site with the same words
+  const [, words] = file("frontend/clay-places.js").match(/page\.match\(\/(.+?)\/\)/);
+  assert.equal(page.match(new RegExp(words))[1], "./abc123/");
 });
 
 test("a house front keeps every part that the page offers, and can be drawn", () => {

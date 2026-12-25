@@ -1983,7 +1983,8 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   const wish = (look || paint)?.sign,
     names = wish === false || look?.type === 'house' ? [] : (place.boards || []).filter((b) => !(wish?.text && b.main)).map((b) => ({ ...b, at: b.at && T(b.at) }));
   if (wish?.text) names.unshift({ sign: place.boards?.find((b) => b.main)?.sign || 'shop', text: wish.text, main: true });
-  let shopFront = null;
+  let shopFront = null,
+    hung = [];
   if (look) {
     const n = [front[0] * cy + front[1] * sy, -(-front[0] * sy + front[1] * cy)],
       l = hyp(...n),
@@ -2056,30 +2057,37 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   if (names.length) {
     const solid = vols.filter((v) => !v.tiny && v.y0 < G + 0.05),
       at = (x, z) => solid.filter((v) => v.f.at(x, z) < 0).sort((a, b) => b.y1 - a.y1)[0] || main,
+      peak = (x, z) => Math.max(at(x, z).y1, ...vols.filter((v) => v.f.at(x, z) < 0.01).map((v) => v.y1)),
       n = [front[0] * cy + front[1] * sy, -(-front[0] * sy + front[1] * cy)],
-      inFront = place.points.filter((p) => /tree|lamp/.test(p.kind)).map((p) => [...T([p.x, p.y]), p.kind === 'tree' ? 0.08 : 0.02]),
-      hung = hang({
-        boards: names,
-        wall: shopFront || { ring: main.polys[0][0], front: n.map((v) => v / hyp(...n)), top: (x, z) => at(x, z).y1, flat: !vols.some((v) => v.rise), storey: fl0 + 0.045, floor: G },
-        add,
-        put,
-        label,
-        color: clayify(wish?.color),
-        cream: PAL.trim,
-        metal: PAL.tar,
-        hides: (x, z, w) => inFront.filter((p) => p[1] > z && p[1] < z + 0.5 && Math.abs(p[0] - x) < w / 2 + p[2]).length,
-        free: (w) => !nb.some((q) => inside(q.polys, w.m[0] + w.N[0] * 0.05, w.m[1] + w.N[1] * 0.05)),
-      });
+      inFront = place.points.filter((p) => /tree|lamp/.test(p.kind)).map((p) => [...T([p.x, p.y]), p.kind === 'tree' ? 0.08 : 0.02]);
+    hung = hang({
+      boards: names,
+      wall: shopFront || { ring: main.polys[0][0], front: n.map((v) => v / hyp(...n)), top: (x, z) => at(x, z).y1, peak, flat: !vols.some((v) => v.rise), storey: fl0 + 0.045, floor: G },
+      add,
+      put,
+      label,
+      color: clayify(wish?.color),
+      cream: PAL.trim,
+      metal: PAL.tar,
+      hides: (x, z, w) => inFront.filter((p) => p[1] > z && p[1] < z + 0.5 && Math.abs(p[0] - x) < w / 2 + p[2]).length,
+      free: (w) => !nb.some((q) => inside(q.polys, w.m[0] + w.N[0] * 0.05, w.m[1] + w.N[1] * 0.05)),
+    });
     if (hung.length) {
-      real.push(`${hung.length > 1 ? 'The names' : 'The name'} on the building: ${hung.join(', ')}`);
+      real.push(`${hung.length > 1 ? 'The names' : 'The name'} on the building: ${hung.map((b) => b.text).join(', ')}`);
       guess.push(hung.length > 1 ? 'How the signs look' : 'How the sign looks');
     }
   }
+  // people first see the clay from +z and from above: a tree close in front of a sign hides the name
+  const screens = (x, z) => hung.some(({ x: bx, y, z: bz, w, N }) => {
+      const far = z - bz + ((x - bx) * N[0]) / Math.max(N[1], 0.3);
+      return far > -0.02 && far < Math.max(0.12, (G + ts - y) * 1.9) && Math.abs(x - bx) < w / 2 + ts * 0.32;
+    });
   for (const p of place.points)
     if (p.kind === 'tree') {
       const [x, z] = T([p.x, p.y]);
       if (
         spotsT.length > 26 ||
+        screens(x, z) ||
         hyp(x, z) > 0.9 ||
         vols.some((v) => v.f.at(x, z) < 0.05) ||
         spotsT.some((q) => hyp(q[0] - x, q[1] - z) < ts * 0.42)
@@ -2103,7 +2111,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     for (let k = 0; k < 400 && extra < Math.max(0, (crafted || greenF ? 12 : 7) - mapped); k++) {
       const x = rand.range(-0.9, 0.9),
         z = rand.range(-0.9, 0.9);
-      if ((!lawn && greenF.at(x, z) > -0.05) || !okTree(x, z, 0.09) || games.some((f) => f.at(x, z) < 0.05)) continue;
+      if ((!lawn && greenF.at(x, z) > -0.05) || !okTree(x, z, 0.09) || screens(x, z) || games.some((f) => f.at(x, z) < 0.05)) continue;
       if (z > (lawn ? 0.05 : 0.35) && Math.abs(x) < (lawn ? 0.62 : 0.45)) continue; // not in front of the building
       spotsT.push([x, z]);
       extra++;

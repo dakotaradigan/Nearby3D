@@ -59,7 +59,7 @@ export interface ClayPosition {
 }
 
 export interface ClayAppearance {
-  /** Words on the base. Pass "" for none. Defaults to the name on the map. */
+  /** Words on the base. Pass "" for none. Defaults to the name on the map. The name of a shop in the building also gives that shop the large sign. */
   name?: string;
   look?: ClayLook;
   paper?: string;

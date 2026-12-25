@@ -1,5 +1,5 @@
 // The names on a building: clay letters on a painted board. Our own letters and colors, never a copy of a logo.
-import { clamp, hyp, capsule, extrude, lumps, mesh, rbox, area, Field } from './sdf.js';
+import { clamp, hyp, capsule, extrude, lumps, mesh, rbox, area, inside, Field } from './sdf.js';
 
 // one color for each kind of place, so a cafe is always brown and a grocery store is always green
 const PAINT = {
@@ -59,9 +59,9 @@ export function walls(ring, front) {
 /**
  * Put the boards on the building.
  * @param boards [{ text, sign, main, at }] from shops.js. `at` is where the map puts the shop, in clay units
- * @param wall { ring, front, top(x, z), flat, storey, floor } the building: its outline, how high its wall is, and its ground floor
+ * @param wall { ring, front, top(x, z), peak(x, z), flat, storey, floor } the building: its outline, how high its wall is, the highest thing on it, and its ground floor
  * @param hides (x, z, width) -> how many trees and lamps stand in front of a board there
- * @returns the names that hang there
+ * @returns the boards that hang there: [{ text, x, y, z, w, N }], where y is the lower edge and N the direction that it faces
  */
 export function hang({ boards, wall, add, put, label, color, cream, metal, free, hides }) {
   const made = [],
@@ -115,70 +115,107 @@ export function hang({ boards, wall, add, put, label, color, cream, metal, free,
   };
   const paint = (b) => (b.main && color) || PAINT[b.sign] || '#5f6975';
 
-  // the wall may have a step in it. A board stands on its highest part
-  const highest = (w, half) =>
-    Math.max(...[-1, -0.5, 0, 0.5, 1].map((k) => clamp(k * half, -w.L / 2 + 0.02, w.L / 2 - 0.02)).map((u) => wall.top(w.m[0] - w.N[0] * 0.04 + w.N[1] * u, w.m[1] - w.N[1] * 0.04 - w.N[0] * u)));
+  const at = (w, u, d) => [w.a[0] + ((w.b[0] - w.a[0]) * u) / w.L + w.N[0] * d, w.a[1] + ((w.b[1] - w.a[1]) * u) / w.L + w.N[1] * d],
+    facing = (w) => w.N[0] * wall.front[0] + w.N[1] * wall.front[1],
+    G = wall.floor,
+    peak = wall.peak || wall.top,
+    taken = []; // [wall, from, to]
 
-  // ---------- the big one: on the edge of a low flat roof, or else on the wall over the door ----------
-  const main = list.find((b) => b.main),
-    small = list.filter((b) => b !== main),
-    G = wall.floor;
-  const taken = []; // [wall, from, to]
-  if (main) {
-    const w = sides.map((s) => [Math.min(s.L, 0.7) + s.m[1] * 0.35, s]).sort((p, q) => q[0] - p[0])[0][1],
-      top = highest(w, 0.3),
-      A = Math.atan2(w.N[0], w.N[1]),
-      o = { stage: 8, order: 5 };
-    if (wall.flat && top - G < 0.8) {
-      const f = rows(main.text, widthOf, Math.min(w.L * 0.92, 1.05), 0.3, 0.185),
-        y = top + 0.035 + f.h / 2,
-        at = (u, d) => [w.m[0] + w.N[0] * d + w.N[1] * u, w.m[1] + w.N[1] * d - w.N[0] * u];
-      for (const s of [-1, 1]) {
-        const [x, z] = at(s * f.w * 0.32, -0.04),
-          end = y - f.h / 2 + 0.01;
-        add(
-          'sign',
-          mesh(
-            (X, Y, Z) => capsule(X, Y, Z, [x, top - 0.02, z], [x, end, z], 0.0125) + lumps(X, Y, Z) * 0.4,
-            [x - 0.03, top - 0.05, z - 0.03, x + 0.03, end + 0.03, z + 0.03],
-            0.0078,
-          ),
-          metal,
-          o,
-        );
+  // ---------- on posts, on the edge of a low flat roof: people see it from far away, and it may be longer than the wall under it ----------
+  const roof = (b, maxW, maxH, maxSize, low, narrow) => {
+    let best = null;
+    if (!wall.flat) return null;
+    for (const w of sides)
+      for (const part of [1, 0.8, 0.6, 0.45]) {
+        const f = rows(b.text, widthOf, maxW * part, maxH, maxSize),
+          n = Math.max(2, 2 * Math.ceil(w.L / 0.05));
+        if (f.size < 0.046) continue; // too small to read
+        for (let i = 0; i <= n; i++) {
+          const u = (w.L * i) / n,
+            [x, z] = at(w, u, -0.04),
+            under = [-4, -3, -2, -1, 0, 1, 2, 3, 4].map((k) => at(w, u + (k * f.w) / 8, -0.04)).filter((p) => inside([wall.ring], ...p));
+          if (under.length < (narrow ? 5 : 8) || (narrow && i !== n / 2) || made.some((o) => o.roof && Math.abs(o.x - x) < (o.w * o.N[1] + f.w * w.N[1]) / 2 + 0.03)) continue;
+          // some buildings have a higher part in front of this wall
+          const top = Math.max(...under.map((p) => peak(...p)), ...[-1, 0, 1].flatMap((k) => [0.04, 0.1].map((d) => peak(...at(w, u + (k * f.w) / 3, d))))),
+            value = f.size * 4 + z * 0.35 + facing(w) * 0.3 - (b.at ? hyp(b.at[0] - x, b.at[1] - z) * 0.6 : Math.abs(u - w.L / 2) - Math.min(w.L, 0.7));
+          if (top - G < low && (!best || value > best.value + 1e-6)) best = { value, w, f, u, x, z, top };
+        }
       }
-      const [x, z] = at(0, -0.04);
-      board(f, [x, y, z], A, paint(main), { ...o, order: 5.3 }, true);
-    } else {
-      const f = rows(main.text, widthOf, Math.min(w.L * 0.8, 0.8), 0.2, 0.12),
-        y = Math.min(G + wall.storey + f.h * 0.5, top - f.h * 0.4);
-      board(f, [w.m[0] + w.N[0] * 0.026, y, w.m[1] + w.N[1] * 0.026], A, paint(main), o);
-      taken.push([w, w.L / 2 - f.w / 2, w.L / 2 + f.w / 2]);
+    return best;
+  };
+  const stand = (b, { w, f, u, x, z, top }, o) => {
+    const y = top + 0.035 + f.h / 2,
+      thick = b.main ? 0.0125 : 0.0095;
+    for (const s of [-1, 1]) {
+      const [px, pz] = at(w, clamp(u + s * f.w * 0.32, 0.04, w.L - 0.04), -0.04),
+        end = y - f.h / 2 + 0.01;
+      add(
+        'sign',
+        mesh(
+          (X, Y, Z) => capsule(X, Y, Z, [px, top - 0.02, pz], [px, end, pz], thick) + lumps(X, Y, Z) * 0.4,
+          [px - 0.03, top - 0.05, pz - 0.03, px + 0.03, end + 0.03, pz + 0.03],
+          0.0078,
+        ),
+        metal,
+        o,
+      );
     }
-    made.push(main.text);
-  }
+    board(f, [x, y, z], Math.atan2(w.N[0], w.N[1]), paint(b), { ...o, order: o.order + 0.3 }, true);
+    made.push({ text: b.text, x, y: y - f.h / 2, z, w: f.w, N: w.N, roof: true });
+  };
 
-  // ---------- the small ones: over the shop windows, close to where the map puts the shop ----------
-  for (const b of small) {
+  // ---------- on the wall, over the door or the shop window ----------
+  const front = (b, maxW, maxH, maxSize) => {
     let best = null;
     for (const w of sides) {
-      const f = rows(b.text, widthOf, Math.min(w.L * 0.9, 0.5), 0.135, 0.07);
-      if (f.size < 0.046) continue; // too small to read
+      const f = rows(b.text, widthOf, Math.min(w.L * 0.9, maxW), Math.min(maxH, (wall.top(...at(w, w.L / 2, -0.04)) - G) * 0.55), maxSize);
+      if (f.size < 0.046) continue; // too small to read, or it would cover the windows
       for (let u = f.w / 2 + 0.02; u <= w.L - f.w / 2 - 0.02; u += 0.02) {
         if (taken.some(([q, from, to]) => q === w && u + f.w / 2 + 0.03 > from && u - f.w / 2 - 0.03 < to)) continue;
-        const x = w.a[0] + ((w.b[0] - w.a[0]) * u) / w.L,
-          z = w.a[1] + ((w.b[1] - w.a[1]) * u) / w.L,
+        const [x, z] = at(w, u, 0),
           far = (b.at ? hyp(b.at[0] - x, b.at[1] - z) : Math.abs(u - w.L / 2)) + hides(x, z, f.w) * 0.2;
-        if (!best || far < best.far) best = { far, w, f, u, x, z };
+        if (!best || far < best.far) best = { far, w, f, u };
       }
     }
-    if (!best) continue;
-    const { w, f, u, x, z } = best,
-      top = wall.top(x - w.N[0] * 0.04, z - w.N[1] * 0.04),
-      y = Math.min(G + wall.storey, top - f.h * 0.35);
-    board(f, [x + w.N[0] * 0.026, y, z + w.N[1] * 0.026], Math.atan2(w.N[0], w.N[1]), paint(b), { stage: 8, order: 6 + made.length * 0.3 });
+    return best;
+  };
+  const fix = (b, { w, f, u }, over, o) => {
+    const top = wall.top(...at(w, u, -0.04)),
+      y = Math.min(G + wall.storey + f.h * over, top - f.h * (0.35 + over * 0.1)),
+      [x, z] = at(w, u, f.h > wall.storey * 0.6 ? 0.045 : 0.026); // on a small building the board is as high as the door, so it stands out more
+    board(f, [x, y, z], Math.atan2(w.N[0], w.N[1]), paint(b), o);
     taken.push([w, u - f.w / 2, u + f.w / 2]);
-    made.push(b.text);
+    made.push({ text: b.text, x, y: y - f.h / 2, z, w: f.w, N: w.N });
+  };
+
+  // the big one: on the roof, or else over the door of a tall building
+  const main = list.find((b) => b.main),
+    many = !main || !!main.at, // a row of shops, where no shop has the building for itself
+    low = Math.max(0.3, wall.storey * 2.6); // in a higher building the shops are at the street, and so are their signs
+  if (main) {
+    const o = { stage: 8, order: 5 },
+      size = [1.05, 0.3, many ? 0.12 : 0.185, many ? low : 0.8],
+      // the end of a long, narrow building carries a board that is wider than the wall
+      spot = roof(main, ...size) || roof(main, ...size, true),
+      w = [...sides].sort((p, q) => Math.min(q.L, 0.7) + q.m[1] * 0.35 - Math.min(p.L, 0.7) - p.m[1] * 0.35)[0];
+    if (spot) stand(main, spot, o);
+    else fix(main, (many && front(main, 0.8, 0.2, 0.12)) || { w, f: rows(main.text, widthOf, Math.min(w.L * 0.8, 0.8), 0.2, 0.12), u: w.L / 2 }, 0.5, o);
+  }
+  // the small ones, close to where the map puts the shop
+  for (const b of list) {
+    if (b === main) continue;
+    const o = { stage: 8, order: 6 + made.length * 0.3 },
+      ways = [
+        () => {
+          const spot = front(b, 0.5, 0.135, 0.07);
+          return spot && (fix(b, spot, 0, o), true);
+        },
+        () => {
+          const spot = roof(b, 0.6, 0.2, many ? 0.1 : 0.075, low);
+          return spot && (stand(b, spot, o), true);
+        },
+      ];
+    (many ? ways.reverse() : ways).some((way) => way());
   }
   return made;
 }

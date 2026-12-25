@@ -102,9 +102,15 @@ The list has places that people walk into, such as shops, restaurants, cinemas, 
 
 ### The names on the building
 
-A shop gets its name in clay letters: a large sign for the shop that fills the building, and small ones for up to two shops inside it. A building with many shops gets up to three small signs for the best-known ones, close to where the map puts them. A supermarket or a mall with its own name keeps that name as the large sign.
+A shop gets its name in clay letters: a large sign for the shop that fills the building, and small ones for up to two shops inside it. A building with many shops gets up to three small signs for the best-known ones, close to where the map puts them. A supermarket or a mall with its own name keeps that name as the large sign. No tree stands in front of a sign.
 
-The letters and colors are the package's own. They are not the logo of the company. Homes never get a sign, and a building where people may live gets one only when the map is sure about the shop. A name that the clay letters cannot write gets no sign. A sign can be wrong when the map is out of date, so let people correct it:
+When a person picks one shop of many, give its name to `show` or `createClayPlace`. That shop then gets the large sign, however small it is:
+
+```js
+await clay.show({ latitude, longitude, building: chosen.id, name: shop.name }); // `chosen` and `shop` from the map's state
+```
+
+The letters and colors are the package's own. They are not the logo of the company. Homes never get a sign, and a building where people may live gets one only when the map is sure about the shop. A name in two scripts keeps its Latin part, and a name that the clay letters cannot write gets no sign. A sign can be wrong when the map is out of date, so let people correct it:
 
 ```js
 await clay.show({ place: clay.current.place, look: { sign: { text: "Joe's Bakery", color: "#c96fa0" } } });
@@ -115,7 +121,7 @@ await clay.show({ place: clay.current.place, look: { sign: false } }); // no sig
 
 | Option | Default | Use it to |
 | --- | --- | --- |
-| `name` | Name on the map, or the address | Set the words on the base. The base of a home shows only its number. `""` gives a plain base. The clay letters cover Latin scripts; other letters stay blank. |
+| `name` | Name on the map, or the address | Set the words on the base. If it is the name of a shop in the building, that shop also gets the [large sign](#the-names-on-the-building). The base of a home shows only its number. `""` gives a plain base. The clay letters cover Latin scripts; other letters stay blank. |
 | `paper`, `base` | Picked to suit the building | Set the background and base colors, as `#rrggbb`. |
 | `look` | From the map | Correct the building. See [below](#correct-the-look). |
 | `animate` | `true` | `false` shows the place at once. People who ask their device for less motion always get this. |
