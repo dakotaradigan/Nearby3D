@@ -81,7 +81,7 @@ input::placeholder { color:var(--ink); opacity:.62; }
 #tags .tag { background:var(--soft); }
 #tags .tag[aria-pressed="true"] { background:#2d6f7c; color:var(--card); }
 
-/* fix the look */
+/* make it match */
 #fixer { padding:0; }
 #clay:has(#fixer:not([hidden])) :is(#line, #shops) { display:none; }
 #fix { max-height:48vh; overflow-y:auto; align-content:start; border-radius:26px 26px 0 0; width:min(100%, 620px); padding:18px var(--gut) calc(18px + var(--low)); }
@@ -93,6 +93,22 @@ input::placeholder { color:var(--ink); opacity:.62; }
 .chips button[aria-pressed="true"] { background:var(--ink); color:var(--card); }
 .chips .c { width:44px; padding:0; border-radius:50%; background:var(--c); box-shadow:inset 0 0 0 1px rgb(28 16 20 / .18); }
 .chips .c[aria-pressed="true"] { background:var(--c); box-shadow:0 0 0 3px var(--card), 0 0 0 6px var(--ink); }
+#fronts { gap:2px; }
+#flip { min-height:44px; margin:-10px 0; padding:0; background:none; font-size:14px; text-decoration:underline; }
+#frontlist { gap:8px; }
+#frontlist button { padding:6px; border-radius:16px; background:var(--soft); }
+#frontlist button[aria-pressed="true"] { box-shadow:0 0 0 3px var(--ink); }
+#frontlist svg { display:block; width:92px; }
+#frontlist .wall { fill:var(--wall); stroke:var(--wall); stroke-width:.3; }
+#frontlist .side, #frontlist .line { fill:rgb(28 16 20 / .2); }
+#frontlist .roof { fill:var(--roof); }
+#frontlist .edge { fill:var(--edge); }
+#frontlist .post { fill:var(--post); }
+#frontlist .door { fill:var(--door); }
+#frontlist .garage { fill:var(--garage); }
+#frontlist .glass { fill:#28495c; }
+#frontlist .stone { fill:#a79f98; }
+#frontlist .grass { fill:#8fae55; }
 #pick { display:inline-grid; place-items:center; cursor:pointer; position:relative; }
 #file { position:absolute; inset:0; min-height:0; opacity:0; cursor:pointer; }
 #pick:focus-within { outline:3px solid var(--ink); outline-offset:3px; }

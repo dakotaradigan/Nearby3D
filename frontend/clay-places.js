@@ -1,6 +1,7 @@
 /* The example app's home page: a clay map of the world, and the building that you pick on it. It uses only the package's public functions. */
 import { createClayMap, createClayPlace, findPlaces, findTowns, SIGNS } from "./lib/clay/index.js";
 import { annankatu24, dicksDriveIn, helsinginPystygrilli, helsinkiCathedral, pikePlaceMarket, smithTower, spaceNeedle } from "./lib/clay/places.js";
+import { drawFront, FRONTS, FRONT_PARTS } from "./clay-fronts.js";
 import { createLocationTracker, isLocationSupported } from "./lib/location.js";
 
 const READY = [
@@ -63,6 +64,9 @@ function label() {
   $("shops").replaceChildren(...shops.slice(0, more > 1 ? 8 : 9).map(shop => tag("div", shop, { role: "listitem" })), ...(more > 1 ? [el("button", { type: "button", className: "tag", textContent: `${more} more`, onclick: () => $("real").click() })] : []));
   document.body.className = "";
   $("wrong").hidden = !shown.own;
+  $("mine").classList.toggle("main", !shown.own);
+  $("mine").textContent = shown.own ? "Make another building" : "Make my building";
+  $("wrong").classList.toggle("main", !Object.keys(shown.look).length); // the next step, until a person takes it
   $("credit").replaceChildren(...current.credit.flatMap(({ text, url }, i) => [i ? ", " : "", el("a", { href: url, textContent: text.replace(" contributors", "") })]));
 }
 
@@ -239,27 +243,66 @@ const withGarage = (look, choice) => {
   const lowest = !side ? [...windows, "d", ...windows] : side === "left" ? [size, "d", ...beside] : [...beside, "d", size];
   return { front: [lowest.join(" "), look.front?.[1] || "3w"] };
 };
-// [title, choices, how the building is now, what a choice changes, does it change the shape?, for homes only?]
+const home = look => look.type === "house", door = look => !look.front?.length || /[dD]/.test(look.front[0]), two = look => home(look) && look.wall?.base;
+// [title, choices, how the building is now, what a choice changes, does it change the shape?, for which buildings?]
 const SETS = [
   ["What is it?", KINDS, look => look.type, type => ({ type }), true],
   ["Walls", WALLS, look => look.wall?.color, color => ({ wall: { color } })],
+  ["Wall colors", { one: "One", two: "Two, up and down" }, look => look.wall?.base ? "two" : "one", choice => ({ wall: { base: choice === "two" ? { floors: 1, color: "#b9b0a4" } : undefined } }), true, home],
+  ["Lower walls", WALLS, look => look.wall?.base?.color, (color, look) => ({ wall: { base: { ...look.wall.base, color } } }), true, two],
   ["Roof color", ROOFS, look => look.roof?.color, color => ({ roof: { color } })],
-  ["Front door", DOORS, look => look.door?.color, color => ({ door: { color } })],
-  ["Garage", { none: "None", "g left": "Small, left", "g right": "Small, right", "G left": "Large, left", "G right": "Large, right" }, garageOf, (choice, look) => withGarage(look, choice), true, true],
+  ["Front door", DOORS, look => look.door?.color, color => ({ door: { color } }), false, door],
+  ["Garage", { none: "None", "g left": "Small, left", "g right": "Small, right", "G left": "Large, left", "G right": "Large, right" }, garageOf, (choice, look) => withGarage(look, choice), true, home],
+  ["Windows upstairs", [2, 3, 4, 5, 6], look => look.bays?.length ? undefined : panes(look.front?.[1]), count => ({ front: [view.current.look.front?.[0] || "w d w", `${count}w`], bays: [] }), true, look => home(look) && look.floors > 1],
   ["Roof shape", { flat: "Flat", gable: "Pointed", hip: "Four slopes", gambrel: "Barn", mansard: "Steep sides", shed: "One slope" }, look => look.roof?.form, form => ({ roof: { form } }), true],
   ["Floors", [1, 2, 3, 4, 5, 6, 8, 12], look => Math.round(look.floors), floors => ({ floors }), true],
   ["Porch", { none: "None", portico: "Over the door", full: "Whole front" }, look => look.porch?.kind || "none", kind => ({ porch: { kind, columns: kind === "full" ? 4 : 2, width: kind === "full" ? 1 : .36, color: "#fbf1df" } }), true],
 ];
+/** How many windows a row such as "2w ww" has. */
+const panes = (row = "") => row.split(" ").reduce((sum, part) => { const [, times, kind] = part.match(/^(\d*)(\D*)$/) || []; return sum + (/^[wasW]/.test(kind) ? (+times || 1) * (/^[wa]/.test(kind) ? kind.length : 1) : 0); }, 0);
 /** Take over a choice, and mold again. */
 function apply(next) {
   const own = shown.look;
-  if (next.type) for (const key of ["front", "floors", "porch"]) delete own[key]; // these belong to the other kind of building
+  if (next.type) for (const key of FRONT_PARTS) delete own[key]; // these belong to the other kind of building
   for (const key in next) own[key] = typeof next[key] === "object" && !Array.isArray(next[key]) ? { ...own[key], ...next[key] } : next[key];
   rework();
 }
+// ---------- the front of a home ----------
+/** Pictures of house fronts, in the colors of this home. */
+function drawFronts() {
+  const { look, mapped } = view.current, list = $("frontlist"), held = [...list.children].indexOf(document.activeElement), from = list.scrollLeft;
+  $("fronts").hidden = mapped || !home(look);
+  if ($("fronts").hidden) return;
+  const { wall = {}, roof = {}, door = {}, trim = "#fbf1df" } = look, colors = { wall: wall.color, roof: roof.color, edge: trim, post: trim, door: door.color || "#8c3f35", garage: door.garage || trim };
+  for (const [kind, color] of Object.entries(colors)) list.style.setProperty(`--${kind}`, color);
+  list.replaceChildren(...Object.entries(FRONTS).map(([name, front]) => {
+    const node = el("button", { type: "button", onclick: () => pickFront(name) }, draw("svg", { viewBox: "0 0 60 48", "aria-hidden": "true" },
+      ...drawFront(shown.flip ? flipped(front) : front).map(([kind, points]) => draw("path", { class: kind, d: `M${points.map(point => point.map(v => +v.toFixed(1)).join(" ")).join("L")}Z` }))));
+    node.setAttribute("aria-label", name);
+    node.setAttribute("aria-pressed", String(name === shown.front));
+    return node;
+  }));
+  list.scrollLeft = from;
+  if (held >= 0) list.children[held].focus({ preventScroll: true });
+}
+const flipped = look => ({ ...look, front: look.front?.map(row => row.split(" ").reverse().join(" ")), gables: look.gables?.map(part => ({ ...part, at: 1 - part.at })), bays: look.bays?.map(part => ({ ...part, at: 1 - part.at })) });
+function pickFront(name) {
+  const own = shown.look, { roof, ...front } = shown.flip ? flipped(FRONTS[name]) : FRONTS[name];
+  for (const key of FRONT_PARTS) delete own[key];
+  shown.front = name;
+  apply({ ...front, roof });
+  drawFronts();
+}
+$("flip").onclick = () => {
+  shown.flip = !shown.flip;
+  if (shown.front) return pickFront(shown.front);
+  const { front, gables, bays } = flipped(view.current.look);
+  apply({ front, ...(gables && { gables }), ...(bays && { bays }) });
+  drawFronts();
+};
 function drawSets() {
   const { look, mapped } = view.current, own = shown.look;
-  $("sets").replaceChildren(...SETS.filter(([, , , , shape, home]) => (!shape || !mapped) && (!home || look.type === "house")).map(([title, list, get, change]) => {
+  $("sets").replaceChildren(...SETS.filter(([, , , , shape, fits]) => (!shape || !mapped) && (mapped || !fits || fits(look))).map(([title, list, get, change]) => {
     const colors = typeof list[0] === "string", now = colors && (mapped || get(own)) ? get(own) : get(look), chips = el("div", { className: "chips" });
     const choices = !Array.isArray(list) ? Object.entries(list) : (now === undefined || list.includes(now) ? list : colors ? [now, ...list] : [...list, now].sort((a, b) => a - b)).map(value => [value, value]);
     chips.setAttribute("role", "group");
@@ -281,6 +324,7 @@ function drawSets() {
 function redraw() {
   const held = [...$("sets").querySelectorAll("button")].indexOf(document.activeElement);
   drawSets();
+  drawFronts();
   if (held >= 0) $("sets").querySelectorAll("button")[held]?.focus({ preventScroll: true });
 }
 let later = 0;
@@ -289,22 +333,23 @@ function rework() {
   clearTimeout(later);
   later = setTimeout(async () => {
     const { place, paper, base } = view.current, { look, words } = shown;
-    const { type } = view.current.look;
-    try { await view.show({ place, paper, base, look, name: words }); label(); if (view.current.look.type !== type) redraw(); }
+    const kind = () => { const { type, floors, wall } = view.current.look; return `${type} ${floors > 1} ${!!wall?.base}`; }, was = kind();
+    try { await view.show({ place, paper, base, look, name: words }); label(); if (kind() !== was) redraw(); }
     catch (error) { if (error.name !== "AbortError") $("line").textContent = error.message; }
   }, 200);
 }
 // ---------- colors from a photo ----------
 // It never leaves the page: the browser draws it, and a tap reads the color under the finger.
 const AIMS = [
-  ["Walls", "the wall", color => ({ wall: { color } })],
-  ["Roof", "the roof", color => ({ roof: { color } })],
-  ["Front door", "the front door", color => ({ door: { color } })],
-  ["Trim", "a window frame or the edge of the roof", color => ({ trim: color })],
-  ["Garage door", "the garage door", color => ({ door: { garage: color } }), look => garageOf(look) !== "none"],
+  ["Walls", "Tap the wall in the photo.", color => ({ wall: { color } })],
+  ["Roof", "Tap the roof in the photo.", color => ({ roof: { color } })],
+  ["Front door", "Tap the front door in the photo.", color => ({ door: { color } }), door],
+  ["Trim", "Tap a window frame or the edge of the roof.", color => ({ trim: color })],
+  ["Garage door", "Tap the garage door in the photo.", color => ({ door: { garage: color } }), look => garageOf(look) !== "none"],
+  ["Lower walls", "Is the lower wall another color? Then tap it too.", color => ({ wall: { base: { floors: 1, ...view.current.look.wall.base, color } } }), home],
 ];
 let photo = null; // { image, spots: { Walls: { x, y, color } }, aim }
-const aims = () => AIMS.filter(([, , , fits]) => !fits || (!view.current.mapped && fits(view.current.look)));
+const aims = () => AIMS.filter(([, , , fits]) => !fits || (view.current.mapped ? fits === door : fits(view.current.look)));
 function drawPhoto() {
   const canvas = $("photo"), g = canvas.getContext("2d", { willReadFrequently: true });
   $("shot").hidden = !photo;
@@ -331,7 +376,7 @@ function drawPhoto() {
     g.stroke();
   }
   const aim = aims().find(([name]) => name === photo.aim) || aims()[0];
-  $("aim").textContent = Object.keys(photo.spots).length >= aims().length ? "All done. To change a color, tap its name first." : `Tap ${aim[1]} in the photo.`;
+  $("aim").textContent = Object.keys(photo.spots).length >= aims().length ? "All done. To change a color, tap its name first." : aim[1];
   $("aims").replaceChildren(...aims().map(([name]) => {
     const node = el("button", { type: "button", onclick: () => { photo.aim = name; drawPhoto(); } }), color = photo.spots[name]?.color;
     if (color) { const dot = el("i"); dot.style.setProperty("--c", color); node.append(dot); }
@@ -370,14 +415,16 @@ $("photo").onclick = event => {
   apply(aim[2](color));
   drawPhoto();
   drawSets();
+  drawFronts();
 };
 
 $("wrong").onclick = () => {
+  drawFronts();
   drawSets();
-  drawPhoto();
   $("words").value = shown.words ?? view.current.name;
   $("foot").hidden = true;
   $("fixer").hidden = false;
+  drawPhoto(); // it needs the size on the screen
   $("fixh").focus();
   layout();
 };

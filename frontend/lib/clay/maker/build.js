@@ -224,7 +224,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     const l = crafted ? hyp(...place.front) : 1;
     front = place.front.map((v) => v / l);
   }
-  const yaw = Math.atan2(front[0], -front[1]) - (look?.seen === 'right' ? -0.5 : 0.5),
+  // a home is known by its front, so it turns a little less to the side
+  const aside = look?.type === 'house' ? 0.36 : 0.5,
+    yaw = Math.atan2(front[0], -front[1]) - (look?.seen === 'right' ? -aside : aside),
     cy = Math.cos(yaw),
     sy = Math.sin(yaw);
   // metres (x east, y north) -> clay units (slab radius 1, y up)

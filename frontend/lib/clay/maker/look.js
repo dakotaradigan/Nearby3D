@@ -14,18 +14,20 @@ Return only JSON, with this shape. Leave out any key you cannot see. Do not gues
  "type": ${JSON.stringify(TYPES).replaceAll(',', '|')},
  "floors": whole floors from the ground to the roof edge. Rooms inside a sloping roof do not count,
  "seen": "left"|"right"|"front": which side wall is visible besides the front,
- "wall": {"color": hex, "material": ${JSON.stringify(MATERIALS).replaceAll(',', '|')}, "base": {"floors": n, "color": hex} if the lowest floors have another colour, "bands": [{"at": 0..1 height, "color": hex, "size": .02...12}]},
+ "wall": {"color": hex, "material": ${JSON.stringify(MATERIALS).replaceAll(',', '|')}, "base": {"floors": n, "color": hex, "material": same words} if the lower part has another colour or stone. Floors may be a part, such as .4 or 1.5, "bands": [{"at": 0..1 height, "color": hex, "size": .02...12}]},
  "trim": hex of the trim boards and roof edge,
  "roof": {"form": ${JSON.stringify(FORMS).replaceAll(',', '|')}, "faces": "front" if the triangular end faces the camera, "side" if the slope faces the camera, "pitch": "low"|"medium"|"steep", "color": hex, "eaves": "none"|"normal"|"wide", "cornice": {"color": hex, "size": "simple"|"heavy"} for flat roofs that have one},
- "front": one string per floor, ground floor first. List the openings left to right, separated by spaces: w window, ww pair, www three together, a arched, aa arched pair, W large or shop window, WW very wide shop window, o small round or tiny window, d door, D double door, g garage door for one car, G garage door for two cars, - blank wall. "5w" means five windows,
+ "front": one string per floor, ground floor first. List the openings left to right, separated by spaces: w window, s small window, ww pair, www three together, a arched, aa arched pair, W large or shop window, WW very wide shop window, o small round or tiny window, d door, D double door, g garage door for one car, G garage door for two cars, - blank wall. "5w" means five windows. Leave out a door that the photo does not show,
  "side": same, for the visible side wall,
  "attic": windows in the triangular gable that faces the camera, for example "ww",
- "window": {"frame": hex}, "door": {"color": hex},
+ "window": {"frame": hex}, "door": {"color": hex, "garage": hex of the garage door, "panes": true if the garage door has a row of small windows},
  "porch": {"kind": "full" if it runs along the whole front, "portico" if it only covers the door, "columns": n, "color": hex, "style": "round"|"square", "top": "hip"|"gable"|"balcony"|"flat", "tall": true if the columns are two floors high, "width": 0..1 of the front, "base": hex},
  "gables": [{"at": 0..1 left to right, "width": 0..1 of the front}] extra front gables that rise from the wall,
  "dormers": [{"at": 0..1, "width": 0..1, "form": "gable"|"hip"|"shed", "windows": "ww", "color": hex}] small windowed boxes on the roof slope,
  "turret": {"at": "left"|"right", "color": hex, "roofColor": hex, "roof": "cone"|"bell", "pitch": "low"|"medium"|"steep"},
- "bays": [{"at": 0..1, "floors": n}], "balcony": {"floor": n, "at": 0..1, "width": 0..1, "color": hex},
+ "bays": [{"at": 0..1, "form": "round"|"box", "from": lowest floor, "floors": n, "width": 0..1 of the front, "color": hex, "windows": "W", "brackets": true if small blocks hold its roof}] parts with windows that stand out from the wall. In "front", put - in their place,
+ "skirt": {"floor": n} if a narrow strip of roof runs along the front above floor n, "piers": {"color": hex, "width": 0...3 of half the front, "floors": n} if stone or brick stands at both ends of the front,
+ "balcony": {"floor": n, "at": 0..1, "width": 0..1, "color": hex},
  "awnings": {"color": hex, "striped": bool, "all": true if they also cover the doors}, "sign": {"color": hex},
  "chimneys": [{"at": 0..1, "color": hex}], "steps": steps up to the front door, "garden": any of ${JSON.stringify(GARDEN)}
 }
@@ -46,7 +48,7 @@ const hex = (v) =>
           .toLowerCase()
       : undefined;
 const one = (v, list) => (list.includes(v) ? v : undefined),
-  row = (v) => (typeof v === 'string' ? v.replace(/[^\dwWaodDgG\- ]/g, '').slice(0, 80) : undefined);
+  row = (v) => (typeof v === 'string' ? v.replace(/[^\dwsWaodDgG\- ]/g, '').slice(0, 80) : undefined);
 const tidy = (o) => {
   if (!o || typeof o !== 'object') return undefined;
   const r = Object.fromEntries(Object.entries(o).filter(([, v]) => v !== undefined));
@@ -73,7 +75,7 @@ export function clean(c) {
     wall: obj(c.wall, (w) => ({
       color: hex(w.color),
       material: one(w.material, MATERIALS),
-      base: obj(w.base, (b) => ({ floors: num(b.floors, 0.3, 10), color: hex(b.color) })),
+      base: obj(w.base, (b) => ({ floors: num(b.floors, 0.3, 10), color: hex(b.color), material: one(b.material, MATERIALS) })),
       bands: arr(w.bands, 4, (b) => ({ at: num(b.at, 0, 1), color: hex(b.color), size: num(b.size, 0.02, 0.12) })),
     })),
     trim: hex(c.trim),
@@ -99,7 +101,9 @@ export function clean(c) {
       : undefined,
     attic: row(c.attic),
     window: obj(c.window, (w) => ({ frame: hex(w.frame) })),
-    door: obj(c.door, (d) => ({ color: hex(d.color), garage: hex(d.garage) })),
+    door: obj(c.door, (d) => ({ color: hex(d.color), garage: hex(d.garage), panes: d.panes === true || undefined })),
+    piers: obj(c.piers, (p) => ({ color: hex(p.color), width: num(p.width, 0.04, 0.3), floors: num(p.floors, 0.3, 6) })),
+    skirt: obj(c.skirt, (k) => ({ floor: num(k.floor, 1, 6), color: hex(k.color) })),
     porch: obj(c.porch, (p) => ({
       kind: one(p.kind, ['full', 'portico', 'none']),
       columns: num(p.columns, 2, 8),
@@ -125,7 +129,16 @@ export function clean(c) {
       roof: one(t.roof, ['cone', 'bell']),
       pitch: one(t.pitch, PITCHES),
     })),
-    bays: arr(c.bays, 3, (b) => ({ at: num(b.at, 0, 1), floors: num(b.floors, 1, 6) })),
+    bays: arr(c.bays, 3, (b) => ({
+      at: num(b.at, 0, 1),
+      floors: num(b.floors, 1, 6),
+      form: one(b.form, ['round', 'box']),
+      from: num(b.from, 1, 6),
+      width: num(b.width, 0.15, 1),
+      color: hex(b.color),
+      windows: row(b.windows),
+      brackets: b.brackets === true || undefined,
+    })),
     balcony: obj(c.balcony, (b) => ({ floor: num(b.floor, 2, 40), at: num(b.at, 0, 1), width: num(b.width, 0.1, 1), color: hex(b.color) })),
     awnings: obj(c.awnings, (a) => ({ color: hex(a.color), striped: a.striped === true || undefined, all: a.all === true || undefined })),
     sign: obj(c.sign, (s) => ({ color: hex(s.color) })),
@@ -192,8 +205,10 @@ export function fromMap(place, kind) {
         : type === 'church'
           ? 1
           : Math.max(1, Math.min(home ? 2 : 3, Math.round(Math.sqrt(size) / 4.5)))),
+    // where most homes are painted siding, the paint is rarely bright
+    siding = home && /^(US|CA|AU|NZ)$/.test(place.country),
     P = {
-      house: ['#d9b36a', '#8fa7a0', '#c98a6b', '#a9b48c', '#7f95a8'],
+      house: siding ? ['#b9b1a4', '#93a0ab', '#d8cdb8', '#a39d95', '#a8ab98'] : ['#d9b36a', '#8fa7a0', '#c98a6b', '#a9b48c', '#7f95a8'],
       public: ['#b5654e', '#c4785a', '#d3a878'],
       other: ['#b5654e', '#d8c3a0', '#a9a39b', '#c78a6a', '#8f9a9f'],
     },
@@ -214,7 +229,7 @@ export function fromMap(place, kind) {
     // a wide building has bigger windows, not more of them: they stay readable in clay
     n = Math.max(2, Math.min(9, Math.round(width / (home ? 3 : 4.2)))),
     // most family homes in North America and Australia that are this large have a garage at the street
-    garage = home && /^(US|CA|AU|NZ)$/.test(place.country) && size > 135 && width > 7,
+    garage = siding && size > 135 && width > 7,
     // buildings close together stand on pavement, others on grass
     around = place.buildings.reduce((s, p) => s + Math.abs(area(p.rings[0])), 0) / (Math.PI * place.radius ** 2),
     green = home || (around < 0.14 && !place.areas.some((a) => a.kind === 'plaza') && /public|church|apartments/.test(type));
@@ -243,10 +258,11 @@ export function fromMap(place, kind) {
       // the top of a roof runs along the longer side of the building
       faces: type === 'church' || (home && depth > width * 1.1) ? 'front' : 'side',
       pitch: 'medium',
-      color: calm(t['roof:colour']) || '#7d6a66',
+      color: calm(t['roof:colour']) || (siding ? '#5f5b60' : '#7d6a66'),
       cornice: home ? undefined : { color: '#e6d2ae', size: 'simple' },
     },
-    front: Array.from({ length: lv }, (_, i) => (i ? `${n}${school ? 'W' : 'w'}` : ground)),
+    front: Array.from({ length: lv }, (_, i) => (!i ? ground : garage && n < 5 ? 'w ww w' : `${n}${school ? 'W' : 'w'}`)),
+    door: garage ? { panes: true } : undefined,
     porch: school ? { kind: 'portico', columns: 2, width: 0.2, top: 'flat', color: '#fbf1df' } : undefined,
     garden: home ? ['lawn', 'path', 'bushes', 'trees'] : [...(green ? ['lawn', 'path', 'trees'] : []), ...(school ? ['flag'] : [])],
   });

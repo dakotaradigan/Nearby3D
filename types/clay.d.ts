@@ -20,16 +20,28 @@ export interface ClayPlaceData {
 export interface ClayLook {
   type?: "house" | "apartments" | "shop" | "office" | "church" | "public" | "industrial" | "other";
   floors?: number;
-  wall?: { color?: string; material?: "siding" | "shingle" | "brick" | "stucco" | "stone" | "concrete" | "glass" | "metal"; [key: string]: unknown };
+  wall?: { color?: string; material?: "siding" | "shingle" | "brick" | "stucco" | "stone" | "concrete" | "glass" | "metal";
+    /** The lower part of the walls, when it looks different. `floors` can be a part of a floor, such as 0.4 or 1.5. */
+    base?: { floors?: number; color?: string; material?: "stone" };
+    [key: string]: unknown };
   trim?: string;
   roof?: { form?: "flat" | "gable" | "hip" | "pyramid" | "gambrel" | "mansard" | "shed" | "butterfly" | "dome"; color?: string; [key: string]: unknown };
-  /** `garage` is the color of the garage door. */
-  door?: { color?: string; garage?: string };
+  /** `garage` is the color of the garage door. `panes` gives it a row of small windows. */
+  door?: { color?: string; garage?: string; panes?: boolean };
   /**
-   * The openings of the front, one line per floor, the lowest first, from left to right with spaces: `w` window, `ww` two together,
+   * The openings of the front, one line per floor, the lowest first, from left to right with spaces: `w` window, `s` small window, `ww` two together,
    * `a` arched window, `W` large window, `d` door, `D` double door, `g` garage door for one car, `G` for two, `-` bare wall. "3w" is three windows.
    */
   front?: string[];
+  /**
+   * Parts with windows that stand out from the front. `at` goes from 0, left, to 1, right. `form: "box"` can start on a higher floor (`from`),
+   * takes a `width` as a share of the front, and `windows` in the letters of `front`.
+   */
+  bays?: { at?: number; floors?: number; form?: "round" | "box"; from?: number; width?: number; color?: string; windows?: string; brackets?: boolean }[];
+  /** A narrow strip of roof along the front, above this floor. */
+  skirt?: { floor?: number; color?: string };
+  /** Stone at both ends of the front. `width` is a share of half the front. */
+  piers?: { color?: string; width?: number; floors?: number };
   [key: string]: unknown;
 }
 

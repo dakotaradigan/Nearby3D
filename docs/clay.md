@@ -183,7 +183,23 @@ await clay.show({ place: clay.current.place, look: { wall: { color: "#a8402f" } 
 
 `type` is `house`, `apartments`, `shop`, `office`, `public`, `church`, `industrial`, or `other`. It changes the guesses for all that you leave out: a `public` building gets large windows and a double door. A school on the map is `public`, and a detached building of the size of a home is a `house`.
 
-`front` lists the openings of the front, one line per floor, the lowest first: `["G d 1w", "3w"]` is a double garage, the front door, and a window, below three windows. The letters are `w` window, `ww` two together, `a` arched window, `W` large window, `d` door, `D` double door, `g` garage for one car, `G` garage for two, and `-` bare wall. `door.garage` is the color of the garage door.
+`front` lists the openings of the front, one line per floor, the lowest first: `["G d 1w", "3w"]` is a double garage, the front door, and a window, below three windows. The letters are `w` window, `s` small window, `ww` two together, `a` arched window, `W` large window, `d` door, `D` double door, `g` garage for one car, `G` garage for two, and `-` bare wall. `door.garage` is the color of the garage door, and `door.panes` gives it a row of small windows.
+
+Homes often have more than a flat wall at the street:
+
+```js
+await clay.show({
+  place: clay.current.place,
+  look: {
+    front: ["G", "s - - s"],
+    wall: { color: "#43578c", base: { floors: 1.45, color: "#b8aea2" } }, // two colors
+    skirt: { floor: 1 }, // a narrow roof above the garage
+    piers: { color: "#a39c93", floors: 1 }, // stone beside the garage
+    bays: [{ form: "box", at: 0.5, width: 0.36, from: 2, windows: "W" }], // a window that stands out
+    door: { panes: true },
+  },
+});
+```
 
 `roof.form` is `flat`, `gable`, `hip`, `pyramid`, `gambrel`, `mansard`, `shed`, `butterfly`, or `dome`. Unknown values are ignored. `look` is for buildings from the map. More than colors replaces the hand-made shapes of a ready-made place.
 

@@ -74,7 +74,7 @@ See the [guide](docs/clay.md#ask-where-are-you) for all functions.
 
 1. **The map gives the shape.** Nearby3D reads [Overture Maps](https://overturemaps.org/), an open map of the world. The map has the outline of the building and the streets around it, and often its height.
 2. **The package guesses the rest.** The map rarely knows the windows, doors, and colors. A building that is mapped in detail looks close to real. A building with only an outline looks simpler.
-3. **People fix the guess.** They pick the colors, the garage, or the roof, and the clay changes. The demo page also copies colors from a photo, on the device. _Reading the windows and doors from a photo is coming next, and is not in the package yet._
+3. **People fix the guess.** On the demo page they pick the closest of eight house fronts, and tap a photo to copy its colors. The photo stays on the device. Your app can pass any [look](docs/clay.md). _Reading the windows and doors from a photo is coming next, and is not in the package yet._
 
 ## Use it in your app or game
 

@@ -22,10 +22,9 @@ jobs:
       - uses: actions/checkout@v6
         with:
           persist-credentials: false
+          fetch-depth: 5 # the versions before this one stay for pages that are still open
       - name: Collect the page and the files that it uses
-        run: |
-          mkdir site
-          for part in index.html clay-places.css clay-places.js fonts lib places vendor; do cp -R "frontend/$part" site/; done
+        run: node scripts/build-site.mjs site
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:

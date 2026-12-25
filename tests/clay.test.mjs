@@ -8,11 +8,13 @@ import * as places from "nearby3d/places";
 import { PbfWriter } from "pbf";
 import { createClayMap, createClayPlace, findBuildings, findPlaces, findTowns, moldClay, SIGNS } from "nearby3d/clay";
 import { addresses, locate, sameStreet } from "../frontend/lib/clay/maker/addresses.js";
-import { fromMap } from "../frontend/lib/clay/maker/look.js";
+import { clean, fromMap } from "../frontend/lib/clay/maker/look.js";
 import { inside, known, shop, signs } from "../frontend/lib/clay/maker/shops.js";
 import { decodePlaces } from "../frontend/lib/clay/maker/tiles.js";
 import { readAddress } from "../frontend/lib/clay/search.js";
+import { drawFront, FRONTS, FRONT_PARTS } from "../frontend/clay-fronts.js";
 import { buildClay } from "../scripts/build-clay.mjs";
+import { pageOf, PARTS } from "../scripts/build-site.mjs";
 
 const file = path => fs.readFileSync(new URL(`../${path}`, import.meta.url), "utf8");
 
@@ -265,9 +267,56 @@ test("the home page carries the demo server's policy, for hosts that send no hea
 });
 
 test("the site has every file that its home page asks for", () => {
-  const list = file(".github/workflows/site.yml").match(/for part in ([^;]+);/)[1].split(" ");
-  const parts = new Set(["index.html", "clay-places.css", "clay-places.js"].flatMap(name =>
-    [...file(`frontend/${name}`).matchAll(/["'`(](?:url\()?"?\.\/([\w-]+(?:\.\w+)?)/g)].map(([, part]) => part)).concat("index.html"));
-  for (const part of parts) assert(list.includes(part), `${part} is not in the site`);
-  for (const part of list) assert(fs.existsSync(new URL(`../frontend/${part}`, import.meta.url)), part);
+  const asked = new Set(["index.html", "clay-places.css", "clay-places.js"].flatMap(name =>
+    [...file(`frontend/${name}`).matchAll(/["'`(](?:url\()?"?\.\/([\w-]+(?:\.\w+)?)/g)].map(([, part]) => part)));
+  for (const part of asked) assert(PARTS.includes(part), `${part} is not in the site`);
+  for (const part of PARTS) assert(fs.existsSync(new URL(`../frontend/${part}`, import.meta.url)), part);
+});
+
+test("a published page takes all its files from the folder of its own version", () => {
+  const page = pageOf(file("frontend/index.html"), "abc123"), base = page.indexOf('<base href="./abc123/">');
+  assert(base > 0 && base < page.indexOf("<link") && base < page.indexOf("<script"));
+  for (const [, address] of page.matchAll(/(?:href|src)="([^"]+)"/g)) assert.match(address, /^(\.\/|https:\/\/)/, address);
+});
+
+test("a house front keeps every part that the page offers, and can be drawn", () => {
+  for (const [name, front] of Object.entries(FRONTS)) {
+    const look = clean({ type: "house", ...front });
+    for (const part in front) {
+      assert(part === "roof" || FRONT_PARTS.includes(part), part);
+      assert.deepEqual(look[part], front[part], `${name}: ${part}`);
+    }
+    const kinds = drawFront(front).map(([kind, points]) => { assert(points.flat().every(Number.isFinite)); return kind; });
+    assert(kinds.includes("roof") || kinds.includes("edge"));
+    assert(kinds.includes("glass"));
+    assert.equal(kinds.includes("garage"), /g/i.test(front.front[0]));
+  }
+});
+
+test("a home can have two wall colors, stone, a narrow roof and a window that stands out", async () => {
+  const box = (w, d) => [[[-w, -d], [w, -d], [w, d], [-w, d]]];
+  const place = { id: "home", tags: { building: "house", height: "8" }, lat: 0, lon: 0, radius: 16, front: [0, -1], ground: "green", target: [box(4.6, 7)], buildings: [], parts: [], areas: [], roads: [], points: [] };
+  const colors = { upper: "#ff0000", lower: "#00ff00", stone: "#0000ff", strip: "#ffff00", bay: "#ff00ff" };
+  const seen = async look => {
+    const { scene } = await new GLTFLoader().parseAsync(await (await moldClay({ place, name: "", look })).toGLB(), "");
+    let geometry; scene.traverse(node => { geometry ||= node.geometry; });
+    const { position, color } = geometry.attributes;
+    return Object.fromEntries(Object.entries(colors).map(([name, hex]) => {
+      const [r, g, b] = [1, 3, 5].map(i => parseInt(hex.slice(i, i + 2), 16) > 0), at = [];
+      for (let i = 0; i < position.count; i++) {
+        const c = [color.getX(i), color.getY(i), color.getZ(i)], top = Math.max(...c);
+        if ([r, g, b].every((on, k) => on ? c[k] > top * .55 : c[k] < top * .3)) at.push([position.getX(i), position.getY(i), position.getZ(i)]);
+      }
+      return [name, at.length > 200 && { low: Math.min(...at.map(p => p[1])), high: Math.max(...at.map(p => p[1])), at }];
+    }));
+  };
+  const all = await seen({ type: "house", floors: 2, front: ["G", "s - - s"], roof: { form: "hip", color: "#808080" }, wall: { color: colors.upper, base: { floors: 1, color: colors.lower } },
+    piers: { color: colors.stone }, skirt: { floor: 1, color: colors.strip }, bays: [{ form: "box", at: .5, from: 2, width: .36, color: colors.bay }] });
+  for (const name in colors) assert(all[name], `${name} is missing`);
+  assert(all.lower.high < all.upper.high && all.lower.low < all.upper.low, "one color stands on the other");
+  assert(all.stone.high <= all.strip.high, "the stone ends below the narrow roof");
+  assert(all.bay.low > all.stone.low + .1, "the bay starts on the upper floor");
+  // the stone stands only at the front, so it tells which way the front looks
+  const [x, z] = [0, 2].map(k => all.stone.at.reduce((sum, p) => sum + p[k], 0) / all.stone.at.length), out = part => Math.max(...part.at.map(p => (p[0] * x + p[2] * z) / Math.hypot(x, z)));
+  assert(out(all.bay) > out(all.upper) + .02, "the bay stands out from the wall");
 });

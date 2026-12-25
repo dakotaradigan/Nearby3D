@@ -4,6 +4,8 @@ import { ClayStage } from './stage.js';
 
 const FPS = 12; // clay moves in small steps, the camera glides
 const ease = (x) => ((x = Math.min(1, Math.max(0, x))), x * x * (3 - 2 * x));
+/** How high the camera stands at first. From lower, a tower looks tall, and the front of a home shows below its roof. */
+const eye = (m) => (m.top > 1.8 ? 0.25 : m.info.look?.type === 'house' ? 0.3 : 0.42);
 
 /**
  * @param canvas fills its parent
@@ -171,7 +173,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
       stage.zoom = 1;
       stage.look = 0;
       stage.blur = m.info.place.blur;
-      stage.pitch = rest = m.top > 1.8 ? 0.25 : 0.42;
+      stage.pitch = rest = eye(m);
       stage.yaw = 0;
       touched = false;
     }
@@ -395,7 +397,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
       U.uSlab.value = 1;
       U.uGone.value = U.uBoil.value = 0;
       U.uPaper.value.set(m.info.paper);
-      if (phase !== 'done') Object.assign(stage, { yaw: 0, pitch: m.top > 1.8 ? 0.25 : 0.42, zoom: 1, look: 0 });
+      if (phase !== 'done') Object.assign(stage, { yaw: 0, pitch: eye(m), zoom: 1, look: 0 });
       stage.resize(width, height, 1);
       stage.render();
       const blob = new Promise((ok, no) =>
