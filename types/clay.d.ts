@@ -42,6 +42,8 @@ export interface ClayLook {
   skirt?: { floor?: number; color?: string };
   /** Stone at both ends of the front. `width` is a share of half the front. */
   piers?: { color?: string; width?: number; floors?: number };
+  /** The big sign on the building. `text` replaces the name from the map. `false` takes all signs down. */
+  sign?: false | { text?: string; color?: string };
   [key: string]: unknown;
 }
 

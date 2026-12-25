@@ -5,7 +5,7 @@ import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { join, shade, soften } from './pack.js';
 import { closest, gather, mapTags } from './place.js';
-import { inside, known, signs as signsOf } from './shops.js';
+import { boards as boardsOf, inside, known, signs as signsOf } from './shops.js';
 import { draw } from './street.js';
 import { newest, overture } from './tiles.js';
 
@@ -73,6 +73,13 @@ const lookup = async (where) => {
   return { map, lat, lon, list, sure };
 };
 
+/** The signs on a building from the map, and what people call it. */
+function named(b, shops = []) {
+  const tags = mapTags(b.props),
+    list = boardsOf({ use: tags.building, name: b.name, size: b.size, height: parseFloat(tags.height) }, shops);
+  return { boards: list, name: b.name || known(tags.building, shops) || list.find((s) => s.main)?.text || null };
+}
+
 /** The buildings around a position, best guess first. With `shops`, also the shops and other places inside each one. With `addresses`, also its house number and street. */
 export const find = (where) =>
   onMap(async () => {
@@ -85,13 +92,13 @@ export const find = (where) =>
       sure,
       buildings: list.slice(0, where.limit || 12).map((b) => ({
         id: b.id,
-        name: b.name || (shops && known(mapTags(b.props).building, shops.get(b.id))) || null,
+        name: shops ? named(b, shops.get(b.id)).name : b.name || null,
         distance: Math.round(b.distance),
         height: parseFloat(b.props.height) || null,
         area: Math.round(b.size),
         outline: b.polys.map((p) => p.map((r) => r.map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]))),
         ...(homes && { address: homes.get(b.id)?.text || null }),
-        ...(shops && { shops: shops.get(b.id) || [] }),
+        ...(shops && { shops: (shops.get(b.id) || []).map(({ id, name, sign, kind, at }) => ({ id, name, sign, kind, at })) }),
       })),
     };
   });
@@ -115,12 +122,14 @@ export const collect = (where) =>
         addresses(map, lat, lon, reach, list).catch(nothing),
       ]),
       mine = shops.get(hit.id) || [],
+      { name, boards } = named(hit, mine),
       address = homes.get(hit.id);
     return {
       ...place,
-      name: hit.name || known(place.tags.building, mine) || address?.text || place.street || '',
+      name: name || address?.text || place.street || '',
       ...(address && { address: address.text, number: address.number, country: address.country }),
       shops: mine.map(({ name, sign, kind }) => ({ name, sign, kind })),
+      boards,
       credit: MAP_CREDIT,
     };
   });
@@ -159,7 +168,7 @@ const rows = (front, floors) => Array.from({ length: Math.min(60, Math.max(1, Ma
 const keepsShape = ({ parts, tags }, look) =>
   parts.length > 7 ||
   Math.max(...[tags, ...parts.map((p) => p.tags)].map((t) => parseFloat(t.height) || 0)) > 45 ||
-  Object.entries(look).every(([k, v]) => k === 'door' || k === 'trim' || (/^(wall|roof)$/.test(k) && Object.keys(v || {}).every((c) => c === 'color')));
+  Object.entries(look).every(([k, v]) => k === 'door' || k === 'trim' || k === 'sign' || (/^(wall|roof)$/.test(k) && Object.keys(v || {}).every((c) => c === 'color')));
 
 /**
  * Mold one place. `onShape` gets the clay as soon as it stands. The promise resolves a little later with its soft light.

@@ -22,6 +22,7 @@ import {
 } from './sdf.js';
 import { mold } from './mold.js';
 import { HAND } from './hand.js';
+import { hang } from './boards.js';
 
 const lin = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const NAMED = {
@@ -1978,6 +1979,11 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   let mapped = 0,
     extra = 0;
   const spotsT = [];
+  // the names on the building. A person can change the big one, or take them all down
+  const wish = (look || paint)?.sign,
+    names = wish === false || look?.type === 'house' ? [] : (place.boards || []).filter((b) => !(wish?.text && b.main)).map((b) => ({ ...b, at: b.at && T(b.at) }));
+  if (wish?.text) names.unshift({ sign: place.boards?.find((b) => b.main)?.sign || 'shop', text: wish.text, main: true });
+  let shopFront = null;
   if (look) {
     const n = [front[0] * cy + front[1] * sy, -(-front[0] * sy + front[1] * cy)],
       l = hyp(...n),
@@ -2029,6 +2035,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       heightM: num(tags.height),
       windowAt,
       awningAt,
+      named: names.length > 0,
       flat,
       tree,
       treeSize: ts,
@@ -2037,6 +2044,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       busy: (x, z) => nb.some((q) => inside(q.polys, x, z)) || spotsT.some((q) => hyp(q[0] - x, q[1] - z) < ts * 0.5),
     });
     spotsT.push(m.door);
+    shopFront = { ...m.wall, front: dir };
     {
       const from = look.sources || { [look.from]: true },
         what = 'Colors, roof, windows and door';
@@ -2044,6 +2052,28 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       if (from.person) real.push('The changes you made');
     }
     guess.push('The sides and the back');
+  }
+  if (names.length) {
+    const solid = vols.filter((v) => !v.tiny && v.y0 < G + 0.05),
+      at = (x, z) => solid.filter((v) => v.f.at(x, z) < 0).sort((a, b) => b.y1 - a.y1)[0] || main,
+      n = [front[0] * cy + front[1] * sy, -(-front[0] * sy + front[1] * cy)],
+      inFront = place.points.filter((p) => /tree|lamp/.test(p.kind)).map((p) => [...T([p.x, p.y]), p.kind === 'tree' ? 0.08 : 0.02]),
+      hung = hang({
+        boards: names,
+        wall: shopFront || { ring: main.polys[0][0], front: n.map((v) => v / hyp(...n)), top: (x, z) => at(x, z).y1, flat: !vols.some((v) => v.rise), storey: fl0 + 0.045, floor: G },
+        add,
+        put,
+        label,
+        color: clayify(wish?.color),
+        cream: PAL.trim,
+        metal: PAL.tar,
+        hides: (x, z, w) => inFront.filter((p) => p[1] > z && p[1] < z + 0.5 && Math.abs(p[0] - x) < w / 2 + p[2]).length,
+        free: (w) => !nb.some((q) => inside(q.polys, w.m[0] + w.N[0] * 0.05, w.m[1] + w.N[1] * 0.05)),
+      });
+    if (hung.length) {
+      real.push(`${hung.length > 1 ? 'The names' : 'The name'} on the building: ${hung.join(', ')}`);
+      guess.push(hung.length > 1 ? 'How the signs look' : 'How the sign looks');
+    }
   }
   for (const p of place.points)
     if (p.kind === 'tree') {

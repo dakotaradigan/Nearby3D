@@ -62,7 +62,7 @@ const plain = (name) =>
     .toLowerCase()
     .replace(/[^\p{L}\p{N}]/gu, '');
 
-/** A place on the map -> { id, name, sign, kind, score }, or null when it is closed, doubtful, or no place to walk into. */
+/** A place on the map -> { id, name, sign, kind, brand, score }, or null when it is closed, doubtful, or no place to walk into. */
 export function shop({ props }) {
   const name = props['@name']?.trim(),
     category = props.basic_category,
@@ -75,6 +75,8 @@ export function shop({ props }) {
     name,
     sign: /music|record|video/.test(exact) && sign === 'books' ? 'shop' : sign,
     kind: words(category, exact),
+    brand: props.brand?.match(/"primary": ?"([^"\\]+)"/)?.[1],
+    sure: props.confidence,
     score: props.confidence + (KNOWN[sign] || 0) + (/"primary"/.test(props.brand) ? 0.1 : 0),
   };
 }
@@ -84,7 +86,7 @@ export function best(list) {
   const kept = [];
   for (const s of list.sort((a, b) => b.score - a.score)) {
     const key = plain(s.name);
-    if (!kept.some((o) => o.sign === s.sign && (key.startsWith(o.key) || o.key.startsWith(key)))) kept.push({ ...s, key });
+    if (!kept.some((o) => o.sign === s.sign && ((s.brand && s.brand === o.brand) || key.startsWith(o.key) || o.key.startsWith(key)))) kept.push({ ...s, key });
   }
   return kept.map(({ key, score, ...s }) => s);
 }
@@ -121,6 +123,44 @@ export function known(use, shops = []) {
   const [, sign] = OWNER.find(([is]) => is.test(use)) || [],
     owner = sign && shops.find((s) => sign.test(s.sign));
   return owner?.name || (shops.length < 4 && shops[0]?.name) || null;
+}
+
+/** What stands on the sign: the brand if it has one, else the name without its branch or a remark. */
+const says = ({ name, brand }) =>
+  (brand || name)
+    .replace(/&amp;?/g, '&')
+    .split(/ [-–|@•] |[(,|:]/)[0]
+    .replace(/(\S+) (company|co\.?|usa?|uk)$/i, (all, before) => (/^(and|&|et)$/i.test(before) ? all : before))
+    .trim();
+// a name from the register of companies hangs over no door
+const PAPERWORK = /\b(llc|inc|corp|corporation|ltd|limited|gmbh|holdings|enterprises|investments|group|phd|md)\b/i;
+const SMALL = 260; // m². Below this, a building that the map calls just a building is most often a home
+const OPEN = /coffee|food|drinks|movies|books|stage|art|play|shop|groceries|hotel|sport|fuel/;
+/**
+ * The signs on a building: [{ text, sign, main }], at most three. The main one is what people call the whole building, the others are shops that the map is sure about.
+ * A supermarket with a coffee bar inside gets a big sign and a small one. A mall gets small ones, for the best known shops.
+ * A home gets none, and where people live above shops, or may live, only a shop that the map is sure about gets one.
+ */
+export function boards({ use = 'yes', name, size = 1e3, height }, shops = []) {
+  if (/^(house|detached|residential|semidetached_house|terrace|garage|garages|shed|bungalow|cabin|hut)$/.test(use)) return [];
+  const careful = /apartments|dormitory/.test(use) || (use === 'yes' && (size < SMALL ? !(height > 11) : size < 520 && height < 7)),
+    list = shops
+      .filter((s) => s.brand || (!PAPERWORK.test(s.name) && (careful ? s.sure >= 0.9 && OPEN.test(s.sign) : s.sure >= 0.75)))
+      .filter((s) => !/church|mosque|temple/.test(s.sign) && !/food truck|kiosk|farmers market/i.test(s.kind))
+      // the map's own name for the building is the best one: not the company that owns a market, and not the pharmacy in the store
+      .map((s) => ({ ...s, text: says(name && plain(s.name).startsWith(plain(name)) ? { name } : s) }))
+      .filter((s) => s.text.length > 1),
+    same = (a, b) => a.startsWith(b) || b.startsWith(a),
+    [, sign] = OWNER.find(([is]) => is.test(use)) || [],
+    main =
+      (name && list.find((s) => same(plain(name), plain(s.text)))) ||
+      (sign && list.find((s) => sign.test(s.sign))) ||
+      // the grocery store in a low, wide building, with small shops at its side
+      (/^(yes|retail|commercial)$/.test(use) && size > 1200 && !(height > 15) && list.find((s) => s.brand && s.sign === 'groceries')) ||
+      (shops.length < 4 && !/apartments|dormitory|office/.test(use) && list[0]),
+    out = main ? [main] : [];
+  for (const s of list) if (out.length < 3 && (s.brand || s.sure >= 0.9) && !out.some((o) => same(plain(o.text), plain(s.text)))) out.push(s);
+  return out.map((s) => ({ text: s.text, sign: s.sign, ...(s === main && { main: true }), ...(s.at && { at: s.at }) }));
 }
 
 /** The places of one tile for the street map, the best known first: [id, name, sign, kind, x, y] in 1/4096 of the tile's width. */
