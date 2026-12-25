@@ -18,12 +18,13 @@
   <footer id="foot">
     <p id="hint">Drag to spin. Tap to press the clay.</p>
     <div class="slide" id="picks" role="group" aria-label="Ready-made places"></div>
-    <div class="row" id="after"><button class="pill" id="wrong" type="button">Fix the look</button><button class="pill" id="picture" type="button">Share a picture</button></div>
+    <div class="row" id="after"><button class="pill" id="wrong" type="button">Make it match</button><button class="pill" id="picture" type="button">Share a picture</button></div>
     <button class="pill main" id="mine" type="button">Make my building</button>
     <small><button id="real" type="button">What is real?</button> <span id="credit"></span></small>
   </footer>
   <footer id="fixer" hidden><section class="sheet" id="fix" aria-labelledby="fixh">
-    <div class="top"><h2 id="fixh" tabindex="-1">Fix the look</h2><button class="pill" id="done" type="button">Done</button></div>
+    <div class="top"><h2 id="fixh" tabindex="-1">Make it match</h2><button class="pill" id="done" type="button">Done</button></div>
+    <div class="set" id="fronts"><div class="top"><b>Pick the closest front</b><button id="flip" type="button" aria-label="Swap left and right">Mirror it</button></div><div class="slide" id="frontlist" role="group" aria-label="House fronts"></div></div>
     <div class="set" id="snap"><b>Colors from your photo</b>
       <div class="chips"><label class="pill" id="pick"><span id="picktext">Choose a photo</span><input id="file" type="file" accept="image/*"></label></div>
       <div id="shot" hidden><p id="aim" role="status"></p><div class="chips" id="aims" role="group" aria-label="What do you tap in the photo?"></div><canvas id="photo" role="img" aria-label="Your photo. Tap it to copy a color."></canvas></div>

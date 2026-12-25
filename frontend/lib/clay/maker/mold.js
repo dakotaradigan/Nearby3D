@@ -4,7 +4,7 @@ import { clamp, mix, hyp, smooth, smin, smax, lumps, sphere, capsule, rbox, extr
 
 const PITCH = { low: 0.3, medium: 0.55, steep: 0.95 };
 const FLOOR = { house: 2.9, apartments: 3.1, shop: 3.8, office: 3.7, church: 4.2, public: 4, industrial: 4.2, other: 3.3 };
-const WEIGHT = { G: 3.6, w: 1, a: 1, ww: 1.7, aa: 1.7, www: 2.4, W: 2.1, WW: 3.2, d: 1.15, D: 1.7, g: 2.2, o: 0.8, '-': 1 };
+const WEIGHT = { G: 3.6, w: 1, s: 0.9, a: 1, ww: 1.7, aa: 1.7, www: 2.4, W: 2.1, WW: 3.2, d: 1.15, D: 1.7, g: 2.2, o: 0.8, '-': 1 };
 
 /** "2w d 2w" -> ['w','w','d','w','w'] */
 export const tokens = (row) =>
@@ -12,7 +12,7 @@ export const tokens = (row) =>
     .trim()
     .split(/\s+/)
     .flatMap((t) => {
-      const m = t.match(/^(\d*)(www|ww|aa|WW|[waWdDgGo-])$/);
+      const m = t.match(/^(\d*)(www|ww|aa|WW|[wsaWdDgGo-])$/);
       return m ? Array(Math.min(+m[1] || 1, 24)).fill(m[2]) : [];
     });
 
@@ -162,19 +162,28 @@ export function mold(look, kit) {
       if (!rows) return 0;
       const k = (((y / rows) % 1) + 1) % 1;
       return look.wall.material === 'brick' ? (k < 0.16 ? 0.0028 : 0) : (k - 0.5) * 0.0062;
+    },
+    // flat stones in rows, each one a little thicker or thinner than the next
+    stones = (x, y, z) => {
+      const i = Math.floor(y / 0.026),
+        k = y / 0.026 - i,
+        q = (x + z * 0.93) / 0.062 + i * 0.41,
+        j = Math.floor(q),
+        t = Math.abs(Math.sin(i * 12.9 + j * 78.2) * 43758.5) % 1;
+      return (Math.min(k, 1 - k) * 0.026 < 0.0032 || Math.min(q - j, 1 - q + j) * 0.062 < 0.0032 ? 0.0052 : 0) - t * 0.0055;
     };
-  const wallAt = (yA, yB, top) => (x, y, z) => {
+  const wallAt = (yA, yB, top, stone) => (x, y, z) => {
     const p = F.at(x, z),
       u = U(x, z),
       v = V(x, z),
       cap = top ? y - (y1 + (flat ? 0 : P(u, v) - 0.012)) : y - yB;
-    return smax(smax(p, cap * (flat || !top ? 1 : Math.abs(cap) < 0.14 ? K(u, v) : 0.5), 0.016), yA - y, 0.006) + press(y) + lumps(x, y, z);
+    return smax(smax(p, cap * (flat || !top ? 1 : Math.abs(cap) < 0.14 ? K(u, v) : 0.5), 0.016), yA - y, 0.006) + (stone ? stones(x, y, z) : press(y)) + lumps(x, y, z);
   };
   const split = y0 + fh * baseN;
   if (baseN && baseN < floors) {
     add(
       'wall',
-      mesh(wallAt(G - 0.01, split, false), box(F, G - 0.03, split + 0.03, 0.04), 0.0105),
+      mesh(wallAt(G - 0.01, split, false, look.wall.base.material === 'stone'), box(F, G - 0.03, split + 0.03, 0.04), 0.0105),
       col(look.wall.base.color, PAL.stone),
       st,
     );
@@ -361,6 +370,29 @@ export function mold(look, kit) {
       col(look.door?.garage, trimC),
       o,
     );
+    if (!look.door?.panes) return;
+    // a row of small windows in the top panel
+    const n = w > h * 1.4 ? 4 : 2,
+      pw = w / n - 0.007,
+      ph = h * 0.19 - 0.003;
+    for (let i = 0; i < n; i++) {
+      const [px, pz] = W(u + ((i + 0.5) / n - 0.5) * 2 * (w - 0.004), v);
+      add(
+        'pane',
+        put(
+          shape(
+            `gp${pw.toFixed(3)}${ph.toFixed(3)}`,
+            (X, Y, Z) => rbox(X, Y, Z - 0.014, pw, ph, 0.011, 0.005) + lumps(X, Y, Z) * 0.4,
+            [-pw - 0.02, -ph - 0.02, -0.01, pw + 0.02, ph + 0.02, 0.04],
+            0.0055,
+          ),
+          [px, y + h * 0.76, pz],
+          A,
+        ),
+        PAL.glass,
+        { ...o, gloss: 0.55 },
+      );
+    }
   };
   const wh = (big) => clamp(fh * (big ? 0.33 : 0.29), 0.018, 0.092),
     archTop = /arch/.test(look.window?.shape || '');
@@ -385,29 +417,40 @@ export function mold(look, kit) {
     }
     if (t === 'g' || t === 'G') {
       if (N) return;
-      const w = Math.min(slot * 0.43, fh * (t === 'G' ? 0.9 : 0.55));
+      const w = Math.min(slot * 0.44, fh * (t === 'G' ? 1.05 : 0.55));
       drives.push([u, w]);
       return garage(u, v, (house && k === 0 ? G : y0 + fh * k) + fh * 0.36, fh * 0.35, w, o);
     }
     if (t === 'W' || t === 'WW') return put1(0, slot * 0.43, wh(true), false);
     if (t === 'o') return put1(0, wh() * 0.42, wh() * 0.42, true);
+    if (t === 's') return put1(0, Math.min(wh() * 0.46, slot * 0.36), wh() * 0.6, false);
     const m = t.length,
       arch = t[0] === 'a' || archTop,
       w = clamp(Math.min((slot * 0.84) / m / 2 - 0.006, wh() * 0.78), 0.0115, 0.055);
     for (let i = 0; i < m; i++) put1((i - (m - 1) / 2) * (w * 2 + 0.017), w, wh(), arch);
   };
   const rowsF = (look.front || []).map(tokens),
-    bays = (look.bays || []).slice(0, 3).map((b) => ({
-      u: cu + (clamp(b.at ?? 0.25, 0, 1) * 2 - 1) * (hw - 0.11),
-      rad: clamp(hw * 0.26, 0.075, 0.13),
-      n: clamp(b.floors || 1, 1, floors),
-    })),
+    bays = (look.bays || []).slice(0, 3).map((b) => {
+      const box = b.form === 'box',
+        rad = box ? clamp(hw * (b.width ?? 0.36), 0.08, hw) : clamp(hw * 0.26, 0.075, 0.13),
+        from = box ? clamp(Math.round(b.from || 1), 1, floors) - 1 : 0;
+      return {
+        ...b,
+        box,
+        u: cu + (clamp(b.at ?? 0.25, 0, 1) * 2 - 1) * (box ? hw - rad : hw - 0.11),
+        rad,
+        from,
+        n: clamp(from + (b.floors || 1), from + 1, floors),
+      };
+    }),
+    // stone or brick at both ends of the front wall
+    piers = look.piers && { w: clamp((look.piers.width ?? 0.12) * hw, 0.022, hw * 0.3), n: clamp(look.piers.floors || 1, 0.3, floors) },
     tur = look.turret && { u: cu + (look.turret.at === 'left' ? -1 : 1) * (hw - 0.05), rad: clamp(hw * 0.25, 0.085, 0.15) };
-  const blocked = (u, k) => bays.some((b) => k < b.n && Math.abs(u - b.u) < b.rad + 0.02) || (tur && Math.abs(u - tur.u) < tur.rad + 0.03);
+  const blocked = (u, k) => bays.some((b) => k >= b.from && k < b.n && Math.abs(u - b.u) < b.rad + 0.02) || (tur && Math.abs(u - tur.u) < tur.rad + 0.03);
   for (let k = 0; k < floors; k++) {
     const row = rowsF[k] || rowsF[Math.min(k, rowsF.length - 1)] || ['w', 'w', 'w'],
       tot = row.reduce((s, t) => s + WEIGHT[t], 0),
-      mrg = Math.min(0.03, hw * 0.08);
+      mrg = Math.min(0.03, hw * 0.08) + (piers && k < piers.n ? piers.w * 1.6 : 0);
     let c = a0 + mrg;
     const per = (2 * hw - 2 * mrg) / (tot || 1),
       y = y0 + (k + 0.53) * fh;
@@ -444,7 +487,7 @@ export function mold(look, kit) {
     for (let k = 0; k < floors; k++) {
       const row = sideRows.length
         ? sideRows[Math.min(k, sideRows.length - 1)]
-        : Array(Math.max(1, Math.floor(L / (typical * (house ? 1.35 : 1.05))))).fill(archTop && k === floors - 1 ? 'a' : wide ? 'W' : 'w');
+        : Array(Math.max(1, Math.floor(L / (typical * (house ? 1.8 : 1.05))))).fill(archTop && k === floors - 1 ? 'a' : wide ? 'W' : 'w');
       if (L < 0.2 && row.length > 1) continue;
       const slot = L / row.length;
       row.forEach((t, j) => {
@@ -683,8 +726,134 @@ export function mold(look, kit) {
     }
     walk = pv;
   }
-  walk += steps(du, walk - 0.004, porch ? 0.055 : 0.045, porch ? Math.max(y0, G + 0.02) : y0 + 0.004);
-  for (const b of bays) {
+  // the door is at the side: only the garage meets the street
+  const hidden = !porch && doorU == null && drives.length > 0;
+  if (!hidden) walk += steps(du, walk - 0.004, porch ? 0.055 : 0.045, porch ? Math.max(y0, G + 0.02) : y0 + 0.004);
+  if (piers)
+    for (const s of [-1, 1]) {
+      const u = s < 0 ? a0 + piers.w - 0.01 : a1 - piers.w + 0.01,
+        v = frontV(u - s * 0.012),
+        top = y0 + fh * piers.n - (look.skirt?.floor === piers.n ? 0.03 : 0.008),
+        m = (top - G) / 2 + 0.005,
+        [x, z] = W(u, v);
+      add(
+        'wall',
+        put(
+          mesh(
+            (X, Y, Z) => rbox(X, Y, Z + 0.012, piers.w, m, 0.026, 0.006) + stones(X + s, Y, Z) + lumps(X, Y, Z),
+            [-piers.w - 0.02, -m - 0.02, -0.05, piers.w + 0.02, m + 0.02, 0.035],
+            0.0072,
+          ),
+          [x, G - 0.005 + m, z],
+          A,
+        ),
+        col(look.piers.color, PAL.stone),
+        { stage: 5, order: 1.2 },
+      );
+    }
+  const strip = look.skirt && clamp(Math.round(look.skirt.floor || 1), 1, floors - 1);
+  if (strip && strip < floors) {
+    // a narrow strip of roof along the front, between two floors
+    const out = clamp(0.95 * S, 0.055, 0.085),
+      rise = out * 0.62,
+      y = y0 + fh * strip,
+      near = (x, z) => vf - 0.05 - V(x, z),
+      bb = [W(a0 - out, vf - 0.08), W(a1 + out, vf - 0.08), W(a0 - out, vf + out + 0.03), W(a1 + out, vf + out + 0.03)],
+      sb = [Math.min(...bb.map((q) => q[0])) - 0.02, 0, Math.min(...bb.map((q) => q[1])) - 0.02, Math.max(...bb.map((q) => q[0])) + 0.02, 0, Math.max(...bb.map((q) => q[1])) + 0.02],
+      at = (ya, yb) => sb.map((q, i) => (i === 1 ? ya : i === 4 ? yb : q));
+    add(
+      'roof',
+      mesh(
+        (x, Y, z) => {
+          const p = F.at(x, z),
+            w = ((((Y - y) / 0.026) % 1) + 1) % 1,
+            top = (Y - y - rise * (1 - p / out)) * 0.85 + (w - 0.5) * 0.005;
+          return smax(smax(smax(top, p - out, 0.01), y - 0.012 - Y, 0.008), near(x, z), 0.012) + lumps(x, Y, z);
+        },
+        at(y - 0.03, y + rise + 0.04),
+        0.009,
+      ),
+      col(look.skirt.color, roofC),
+      { stage: 6, order: 0.4 },
+    );
+    add(
+      'trim',
+      mesh(
+        (x, Y, z) => smax(hyp(F.at(x, z) - out - 0.002, Y - y + 0.002) - 0.0105, near(x, z), 0.006) + lumps(x, Y, z) * 0.4,
+        at(y - 0.03, y + 0.03),
+        0.0085,
+      ),
+      trimC,
+      { stage: 6, order: 0.7 },
+    );
+  }
+  for (const b of bays.filter((q) => q.box)) {
+    // a box that stands out from the wall, with its own small roof
+    const v = Math.max(...[-0.9, 0, 0.9].map((k) => frontV(b.u + b.rad * k))),
+      last = b.n === floors,
+      out = Math.max(clamp(0.8 * S, 0.05, 0.085), last ? eave + 0.03 : 0, strip && b.from >= strip ? 0.06 : 0),
+      ya = b.from ? y0 + fh * b.from + (strip === b.from ? 0.012 : -0.004) : G - 0.01,
+      yb = last ? y1 + (flat ? 0.02 : 0.024) : y0 + fh * b.n,
+      m = (yb - ya) / 2,
+      [x, z] = W(b.u, v),
+      deepIn = last && !flat ? 0.1 : 0.02,
+      over = 0.036,
+      rise = last ? Math.min(0.045, b.rad * 0.24) : 0.035;
+    add(
+      'wall',
+      put(
+        mesh(
+          (X, Y, Z) => rbox(X, Y, Z - (out - deepIn) / 2, b.rad, m, (out + deepIn) / 2, 0.008) + press(Y + ya + m) + lumps(X, Y, Z),
+          [-b.rad - 0.02, -m - 0.02, -deepIn - 0.02, b.rad + 0.02, m + 0.02, out + 0.02],
+          0.009,
+        ),
+        [x, ya + m, z],
+        A,
+      ),
+      col(b.color, wallC),
+      { stage: 5, order: 1.5 },
+    );
+    add(
+      'roof',
+      put(
+        mesh(
+          (X, Y, Z) => {
+            const e = Math.min(b.rad + over - Math.abs(X), out + over - Z),
+              top = Y - 0.012 - Math.min(rise, e * 0.42);
+            return smax(smax(top * 0.92, Math.max(-e, -Z - deepIn - 0.03), 0.012), -Y - 0.006, 0.008) + lumps(X, Y, Z);
+          },
+          [-b.rad - over - 0.02, -0.03, -deepIn - 0.05, b.rad + over + 0.02, rise + 0.04, out + over + 0.02],
+          0.009,
+        ),
+        [x, yb, z],
+        A,
+      ),
+      roofC,
+      { stage: 6, order: 1.8 },
+    );
+    if (b.brackets)
+      for (let i = 0, n = Math.max(3, Math.round(b.rad / 0.034)); i < n; i++) {
+        const [px, pz] = W(b.u + ((i + 0.5) / n - 0.5) * 2 * (b.rad - 0.004), v + out + 0.01);
+        add(
+          'trim',
+          put(
+            shape('bk', (X, Y, Z) => rbox(X, Y, Z, 0.0085, 0.0105, 0.018, 0.004), [-0.02, -0.02, -0.03, 0.02, 0.02, 0.03], 0.0055),
+            [px, yb - 0.014, pz],
+            A,
+          ),
+          trimC,
+          { stage: 6, order: 2 + i * 0.03 },
+        );
+      }
+    const list = tokens(b.windows || 'W').filter((t) => /^[wsWao]/.test(t)),
+      each = (2 * b.rad - 0.02) / (list.length || 1);
+    for (let k = b.from; k < b.n; k++)
+      list.forEach((t, i) => {
+        const u = b.u - b.rad + 0.01 + each * (i + 0.5);
+        open(t, u, v + out, null, y0 + (k + (b.from ? 0.56 : 0.53)) * fh, each, k, o7(1.2 + k * 0.4 + i * 0.05));
+      });
+  }
+  for (const b of bays.filter((q) => !q.box)) {
     // a rounded bay with windows, one storey or more
     const v = frontV(b.u),
       y2 = y0 + fh * b.n - (b.n === floors ? 0.02 : 0),
@@ -969,7 +1138,7 @@ export function mold(look, kit) {
         );
     }
   const parked = (u) => drives.some(([d, w]) => Math.abs(u - d) < w + 0.05);
-  if (garden.has('path') || house) {
+  if ((garden.has('path') || house) && !hidden) {
     const end = street(du);
     add(
       'path',
