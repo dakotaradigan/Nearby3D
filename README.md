@@ -53,7 +53,7 @@ createClayPlace({ container: "#place", latitude: 48.8583, longitude: 2.2945 });
 
 ## Let people find their building
 
-`createClayMap` is a map of the whole world in clay colors. People zoom from the globe to their street, or type a town, and tap a building:
+`createClayMap` is a map of the whole world in clay colors. People zoom from the globe to their street, or search for a school, a shop, or an address, and tap a building:
 
 ```js
 import { createClayMap } from "nearby3d";
@@ -66,13 +66,15 @@ createClayMap({
 });
 ```
 
+Close to the ground, the map shows what is there: coffee shops, cinemas, book stores. `chosen.shops` lists what is inside the building, so people can see that it is the right one.
+
 See the [guide](docs/clay.md#ask-where-are-you) for all functions.
 
 ## How it works
 
 1. **The map gives the shape.** Nearby3D reads [Overture Maps](https://overturemaps.org/), an open map of the world. The map has the outline of the building and the streets around it, and often its height.
 2. **The package guesses the rest.** The map rarely knows the windows, doors, and colors. A building that is mapped in detail looks close to real. A building with only an outline looks simpler.
-3. **A photo makes it better.** _Coming next, not in the package yet._ A person adds one photo of the building, and the clay gets its real colors and details.
+3. **People fix the guess.** They pick the colors, the garage, or the roof, and the clay changes. The demo page also copies colors from a photo, on the device. _Reading the windows and doors from a photo is coming next, and is not in the package yet._
 
 ## Use it in your app or game
 

@@ -18,10 +18,14 @@ Downloaded GLBs retain OpenStreetMap attribution and metadata describing the pla
 - Helsinki (`helsinkiCathedral`, `annankatu24`, `helsinginPystygrilli`): outlines, streets, and building details are from OpenStreetMap contributors, under the Open Database License 1.0.
 - Any other place: [Overture Maps](https://docs.overturemaps.org/attribution/) data, which includes OpenStreetMap, under the Open Database License 1.0. It is read when the place is made and is not included in the package. `docs/images/eiffel-tower.webp` was made this way.
 
-`frontend/lib/clay/world.js` is made by `scripts/build-world.mjs`, for the map of the whole world:
+- Shops and other places inside a building: the places theme of Overture Maps. Its sources, such as Meta, Microsoft, and Foursquare, are under CDLA Permissive 2.0, Apache 2.0, and CC0. It is read on the device and is not included in the package.
+
+- House numbers and streets: the addresses theme of Overture Maps, from national, regional, and local sources with open licenses. Some ask for a credit of their own: see the list for each country on the [Overture attribution page](https://docs.overturemaps.org/attribution/). It is read on the device and is not included in the package.
+
+`frontend/lib/clay/world.js` and `towns.js` are made by `scripts/build-world.mjs`, for the map of the whole world:
 
 - Coasts: [Natural Earth](https://www.naturalearthdata.com/) 1:50m land, in the public domain, through the `world-atlas` package.
-- Towns with 30,000 people or more: [GeoNames](https://www.geonames.org/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), through the `all-the-cities` package. Only names, regions, and rounded positions are kept. Keep the GeoNames credit with the map.
+- Towns with 5,000 people or more: [GeoNames](https://www.geonames.org/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), through the `all-the-cities` package. Only names, regions, and rounded positions are kept. Keep the GeoNames credit with the map.
 
 `frontend/places/` holds small versions of the seven pictures, for the demo's buttons.
 
@@ -31,6 +35,7 @@ No photo, image generator, or 3D generation service is used. The Space Needle's 
 
 - Three.js, MIT: a peer dependency of the package. `frontend/vendor/three/` holds version 0.160.1 and GLTFLoader for the example pages only. See the included `LICENSE` and `README.md`.
 - `frontend/lib/clay/built/`: contains meshoptimizer, polyclip-ts, PMTiles, vector-tile, pbf, and their dependencies, plus letter outlines from Bagel Fat One (SIL Open Font License). `LICENSES.txt` in that folder has every license text.
+- `frontend/lib/clay/signs.js`: the icons for kinds of places are from [Lucide](https://lucide.dev), under the ISC License. The license text is in the file.
 - `frontend/fonts/`: DM Sans and Bagel Fat One, used by the demo, under the SIL Open Font License. See `OFL-dm-sans.txt` and `OFL-bagel-fat-one.txt`. The reusable viewer inherits the host app's styling.
 
 The project's original code is MIT licensed; see `LICENSE`. Third-party licenses remain in force. Generated artwork and map sculptures are not represented as verified architectural scans.

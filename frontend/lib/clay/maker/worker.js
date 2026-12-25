@@ -1,7 +1,7 @@
 // Runs the maker away from the page, so the page stays smooth. Built into one string (see scripts/build-clay.mjs).
-import { collect, find, mold, shade, street } from './engine.js';
+import { collect, find, locate, mold, shade, signs, street } from './engine.js';
 
-const MAP = { find, collect, street };
+const MAP = { find, collect, locate, signs, street };
 
 // Two more copies of this worker share the light. If a browser refuses them, this worker does all of it.
 let helpers;

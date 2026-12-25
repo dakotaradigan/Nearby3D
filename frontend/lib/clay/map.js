@@ -1,5 +1,6 @@
 // The "Where are you?" map: the whole world in clay colors, down to the outline of each building. See docs/clay.md.
 import { address, ask } from './client.js';
+import { SIGNS } from './signs.js';
 
 const COLOR = {
   sea: '#5aa7c2',
@@ -27,6 +28,7 @@ const LEVELS = [
   [14, 0.55],
 ];
 const CLOSE = 0.45; // pixels a metre from which a tap means "I am here"
+const SHOPS = 0.9; // and from which the map shows shops and other places
 const HOME = 0.4; // the height on the map where most of the land is
 const CREDIT = [
   ['© OpenStreetMap contributors', 'https://www.openstreetmap.org/copyright'],
@@ -65,45 +67,68 @@ function shapeLand({ GRID, land }) {
   }
   return shape;
 }
+const countries = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
+const readTowns = (list) =>
+  list.split('\n').map((line) => {
+    const [name, code, latitude, longitude] = line.split('|'),
+      [country, state] = code.split('-'),
+      spot = { latitude: +latitude, longitude: +longitude };
+    return { name, state, country: countries?.of(country) || country, key: plain(name), ...spot, at: toWorld(spot) };
+  });
 /** The land, and the towns, largest first. Read once, when the first map opens. */
 let world;
 const readWorld = () =>
   (world ||= import('./world.js').then(({ GRID, land, towns }) => {
     let shape;
-    const countries = typeof Intl.DisplayNames === 'function' ? new Intl.DisplayNames(['en'], { type: 'region' }) : null;
     return {
       get shape() {
         return (shape ||= shapeLand({ GRID, land }));
       },
-      towns: towns.split('\n').map((line) => {
-        const [name, code, latitude, longitude] = line.split('|'),
-          [country, state] = code.split('-'),
-          spot = { latitude: +latitude, longitude: +longitude };
-        return { name, state, country: countries?.of(country) || country, key: plain(name), ...spot, at: toWorld(spot) };
-      }),
+      towns: readTowns(towns),
     };
   }));
+/** The smaller towns: a second list, for a search that the first one does not answer. */
+let smaller;
+const readSmaller = () =>
+  (smaller ||= import('./towns.js').then(
+    ({ default: towns }) => readTowns(towns),
+    () => ((smaller = null), []),
+  ));
 
 /** Towns whose name starts with `text`, or has a word that does, largest first. */
 export async function findTowns(text, { limit = 6 } = {}) {
+  // "Springfield, Illinois", "Traverse City, MI" or "Traverse City MI"
   const [name, ...area] = plain(text)
+    .replace(/^([^,]*\S) +([a-z]{2})$/, (all, town, state) => (/^(al|ak|az|ar|ca|co|ct|dc|fl|ga|hi|id|il|in|ia|ks|ky|la|me|md|ma|mi|mn|ms|mo|mt|ne|nv|nh|nj|nm|ny|nc|nd|oh|ok|or|pa|ri|sc|sd|tn|tx|ut|vt|va|wa|wv|wi|wy)$/.test(state) ? `${town},${state}` : all))
     .split(',')
     .map((part) => part.trim());
   if (!name) return [];
-  const { towns } = await readWorld(),
-    fits = (t) => area.every((a) => !a || plain(t.country).startsWith(a) || t.state?.toLowerCase() === a),
-    starts = [],
-    inside = [];
-  for (const t of towns) {
-    if (!t.key.includes(name) || !fits(t)) continue;
-    if (t.key.startsWith(name)) starts.push(t);
-    else if (t.key.includes(` ${name}`) || t.key.includes(`-${name}`)) inside.push(t);
-    if (starts.length >= limit) break;
-  }
-  return [...starts, ...inside]
+  const fits = (t) => area.every((a) => !a || plain(t.country).startsWith(a) || t.state?.toLowerCase() === a),
+    found = [],
+    look = (towns) => {
+      const starts = [],
+        inside = [];
+      for (const t of towns) {
+        if (!t.key.includes(name) || !fits(t)) continue;
+        if (t.key.startsWith(name)) starts.push(t);
+        else if (t.key.includes(` ${name}`) || t.key.includes(`-${name}`)) inside.push(t);
+        if (starts.length >= limit) break;
+      }
+      found.push(...starts, ...inside);
+    };
+  look((await readWorld()).towns);
+  if (found.length < limit && name.length > 2) look(await readSmaller());
+  return found
     .slice(0, limit)
     .map(({ name, state, country, latitude, longitude }) => ({ name, state: state || null, country, latitude, longitude }));
 }
+
+const letters = (text) => plain(text || '').replace(/[^\p{L}\p{N}]/gu, '');
+/** "St. Mark's Cathedral" and "St Marks Cathedral" are the same place, and so is "Lincoln Elementary" for the school. */
+const sameName = (a, b) => {
+  const [p, q] = [letters(a), letters(b)].sort((x, y) => x.length - y.length);
+  return p.length > 3 && q.startsWith(p);
+};
 
 const shapeOf = ({ at, ends }, close) => {
   const path = new Path2D();
@@ -113,6 +138,13 @@ const shapeOf = ({ at, ends }, close) => {
     if (close) path.closePath();
   }
   return path;
+};
+
+let shapes;
+/** The sign of a kind of place: its color, and its lines. */
+const signOf = (sign) => {
+  shapes ||= Object.fromEntries(Object.entries(SIGNS).map(([key, [color, lines]]) => [key, [color, new Path2D(lines)]]));
+  return shapes[sign] || shapes.shop;
 };
 
 /**
@@ -190,6 +222,8 @@ export async function createClayMap({
     here = null, // where the person is: { latitude, longitude, accuracy }
     near = [],
     chosen = 0,
+    shop = null, // the shop or other place that the person picked, inside the chosen building
+    pins = [], // the shops that the map shows now: { shop, x, y }
     turn = 0,
     over = false;
   const middle = () => [(w + free.left - free.right) / 2, (h + free.top - free.bottom) / 2],
@@ -290,7 +324,7 @@ export async function createClayMap({
   };
   const levelFor = (scale, y) => LEVELS.findLast(([, least]) => scale / metres(y) >= least)?.[0];
   function load(z, i, j) {
-    const n = 2 ** z,
+    const n = 2 ** (z === 'shops' ? 14 : z),
       x = ((i % n) + n) % n,
       key = `${z}/${x}/${j}`,
       old = cache.get(key);
@@ -302,6 +336,14 @@ export async function createClayMap({
     const tile = { ready: false };
     cache.set(key, tile);
     if (cache.size > 48) cache.delete(cache.keys().next().value);
+    if (z === 'shops') {
+      // a map without shops is still a good map, so a piece that fails stays quiet, and the next move asks again
+      ask({ signs: { x, y: j, tiles: from } }, listeners.signal).then(
+        (list) => (Object.assign(tile, { ready: true, list }), draw()),
+        () => setTimeout(() => cache.delete(key), 4000),
+      );
+      return tile;
+    }
     ask({ street: { x, y: j, z, tiles: from } }, listeners.signal).then(
       (t) => {
         Object.assign(tile, {
@@ -462,6 +504,7 @@ export async function createClayMap({
   }
   /** Names, the most important first. A name that would cover another one waits until there is room. */
   function paintLabels(left, top, m, last) {
+    pins = [];
     const taken = (free.avoid || []).map(([l, t, r, b]) => [l, t, r, b]),
       room = (x, y, wide, high) => {
         const box = [x - wide / 2 - 4, y - high / 2 - 3, x + wide / 2 + 4, y + high / 2 + 3];
@@ -469,7 +512,7 @@ export async function createClayMap({
         if (taken.some((b) => b[0] < box[2] && b[2] > box[0] && b[1] < box[3] && b[3] > box[1])) return false;
         return taken.push(box);
       },
-      write = (text, x, y, size, color = COLOR.ink) => {
+      write = (text, x, y, color = COLOR.ink) => {
         g.lineWidth = 4;
         g.strokeStyle = COLOR.road;
         g.strokeText(text, x, y);
@@ -513,6 +556,7 @@ export async function createClayMap({
       }
     }
     if (last.z < 13) return;
+    if (m >= SHOPS) paintPins(left, top, m, room, write);
     // street names, along the longest straight piece
     g.font = `700 13px ${FONT}`;
     const times = new Map(),
@@ -547,23 +591,82 @@ export async function createClayMap({
       }
   }
 
+  /** Shops and other places: a round sign, and the name if there is room. The picked one first, then those in the chosen building, then the best known. */
+  function paintPins(left, top, m, room, write) {
+    const all = [],
+      seen = new Set(),
+      add = (shop, x, y) => {
+        if (seen.has(shop.id) || x < 14 || x > w - 14 || y < free.top + 14 || y > h - free.bottom - 14) return;
+        seen.add(shop.id);
+        all.push({ shop, x, y });
+      };
+    if (here) {
+      const [X, Y] = toWorld(here),
+        inside = near[chosen]?.shops || [];
+      for (const p of shop ? [shop, ...inside] : inside) if (p.at) add(p, (X - left) * k + p.at[0] * m, (Y - top) * k - p.at[1] * m);
+      // the numbers of the buildings stay free
+      if (near.length > 1) for (const b of near) room((X - left) * k + middleOf(b)[0] * m, (Y - top) * k - middleOf(b)[1] * m - 5, 12, 12);
+    }
+    for (const [i, j] of flight ? [] : visible(14)) {
+      const tile = load('shops', i, j),
+        s = k / 2 ** 14;
+      for (const [id, name, sign, kind, x, y] of tile.list || [])
+        add({ id, name, sign, kind }, (i / 2 ** 14 - left) * k + (x * s) / SIZE, (j / 2 ** 14 - top) * k + (y * s) / SIZE);
+    }
+    g.font = `700 12px ${FONT}`;
+    for (const pin of all) {
+      if (pins.length > 60) break;
+      const { x, y } = pin,
+        mine = pin.shop.id === shop?.id,
+        r = mine ? 14 : 11;
+      if (!room(x, y, r * 2, r * 2) && !mine) continue;
+      const [color, lines] = signOf(pin.shop.sign);
+      g.beginPath();
+      g.arc(x, y, r, 0, 7);
+      g.fillStyle = color;
+      g.fill();
+      g.lineWidth = 2;
+      g.strokeStyle = COLOR.paper;
+      g.stroke();
+      const s = (r * 1.18) / 24;
+      g.save();
+      g.translate(x - 12 * s, y - 12 * s);
+      g.scale(s, s);
+      g.lineWidth = 2.6;
+      g.stroke(lines);
+      g.restore();
+      const text = pin.shop.name.length > 24 ? `${pin.shop.name.slice(0, 22).trim()}…` : pin.shop.name;
+      const wide = g.measureText(text).width,
+        side = r + 9 + wide / 2,
+        spots = [[x, y + r + 12], [x, y - r - 12], [x + side, y], [x - side, y]];
+      const spot = spots.find(([tx, ty]) => room(tx, ty, wide, 10));
+      if (spot) write(text, ...spot);
+      pins.push(pin);
+    }
+  }
+
   // ---------- where the person stands ----------
   const middleOf = ({ outline }) => {
       const ring = outline[0][0];
       return [0, 1].map((a) => (Math.min(...ring.map((p) => p[a])) + Math.max(...ring.map((p) => p[a]))) / 2);
     },
-    found = () => ({ position: here, buildings: near, chosen: near[chosen] || null });
-  /** Find the buildings closest to a position, and show them. */
-  async function stand({ latitude, longitude, accuracy = 0, heading }) {
-    const mine = ++turn;
+    found = () => ({ position: here, buildings: near, chosen: near[chosen] || null, shop });
+  /**
+   * Find the buildings closest to a position, and show them. With the `name` of a place, the building with that name comes first.
+   * `tapped` is the shop on the map that the person tapped.
+   */
+  async function stand({ latitude, longitude, accuracy = 0, heading, name }, tapped = null) {
+    const mine = ++turn,
+      where = { latitude, longitude, accuracy: accuracy || 5, heading, tiles: from };
     here = { latitude, longitude, accuracy };
     near = [];
     chosen = 0;
+    shop = tapped && { ...tapped, at: [0, 0] };
     onState({ status: 'looking', message: 'Looking for the closest building.', ...found() });
     const arrived = go({ latitude, longitude, across: 220 });
     let result;
     try {
-      result = await ask({ find: { latitude, longitude, accuracy: accuracy || 5, heading, tiles: from } }, listeners.signal);
+      result = await ask({ find: { ...where, addresses: true } }, listeners.signal);
     } catch (error) {
       if (mine === turn && !over) onState({ status: 'error', message: 'The map did not answer. Try again.', error, ...found() });
       return null;
@@ -575,15 +678,39 @@ export async function createClayMap({
       // close enough to see all three, and far enough to see the street
       const reach = Math.max(18, ...near.map((b) => b.distance + Math.sqrt(b.area)));
       go({ latitude, longitude, across: clamp(reach * 2.8, 100, 260) });
-      onState({
-        status: 'found',
-        message: accuracy > 25 ? 'Your phone is not sure where you are. Check the building.' : 'Tap another building if this one is wrong.',
-        ...found(),
-      });
+      const message = accuracy > 25 ? 'Your phone is not sure where you are. Check the building.' : 'Tap another building if this one is wrong.';
+      onState({ status: 'found', message, ...found() });
+      lookInside(where, mine, message, name);
     } else {
       onState({ status: 'empty', message: 'There is no building within 120 meters. Tap closer to one.', ...found() });
     }
     return { sure: result.sure, buildings: near };
+  }
+  /** Which shops and other places are in these buildings? This takes longer, because a city center has thousands. */
+  async function lookInside(where, mine, message, name) {
+    const list = await ask({ find: { ...where, shops: true } }, listeners.signal).then(
+      ({ buildings }) => buildings,
+      () => [],
+    );
+    if (mine !== turn || over) return;
+    const know = (b) => {
+        const { name = b.name, shops = null } = list.find(({ id }) => id === b.id) || {};
+        return { ...b, name, shops };
+      },
+      touched = chosen > 0 || shop,
+      named = name && !touched && list.map((b) => [b, sameName(b.name, name) ? null : b.shops.find((s) => sameName(s.name, name))]).find(([b, s]) => s || sameName(b.name, name));
+    near = near.map(know);
+    if (named) {
+      // the point of a school is often in the middle of its field, so go by the name
+      const [building, inIt] = named,
+        old = near.find(({ id }) => id === building.id);
+      near = [old || { address: null, ...building }, ...near.filter((b) => b !== old)].slice(0, 3);
+      shop = inIt || null;
+      const reach = Math.max(18, ...near.map((b) => b.distance + Math.sqrt(b.area)));
+      go({ ...where, across: clamp(reach * 2.8, 100, 260) });
+    }
+    draw();
+    onState({ status: 'found', message, ...found() });
   }
   /** The closest three. Sheds only if there is nothing else, and one full-size building even if a few huts are closer. */
   function likely(list) {
@@ -592,16 +719,18 @@ export async function createClayMap({
     if (three.length === 3 && three.every((b) => b.area < 150)) three[2] = real.find((b) => b.area >= 150) || three[2];
     return three;
   }
-  function choose(id) {
+  /** Pick another building. `shopId` is the id of a shop in it. */
+  function choose(id, shopId) {
     const i = near.findIndex((b) => b.id === id);
     if (i < 0) return;
     chosen = i;
+    shop = near[i].shops?.find((s) => s.id === shopId) || null;
     draw();
     onState({ status: 'found', message: 'Tap another building if this one is wrong.', ...found() });
   }
   function clear() {
     turn++;
-    here = null;
+    here = shop = null;
     chosen = 0;
     near = [];
     draw();
@@ -612,6 +741,11 @@ export async function createClayMap({
     const m = zoomed(),
       [x, y] = at(px, py);
     if (m >= CLOSE) {
+      const pin = pins.findLast((p) => Math.hypot(p.x - px, p.y - py) < 20);
+      if (pin) {
+        const home = near.find((b) => b.shops?.some((s) => s.id === pin.shop.id));
+        return home ? choose(home.id, pin.shop.id) : stand(toEarth(...at(pin.x, pin.y)), pin.shop);
+      }
       if (here) {
         const [hx, hy] = toWorld(here),
           e = ((x - hx) * k) / m,
@@ -725,6 +859,10 @@ export async function createClayMap({
 
   return {
     element: root,
+    /** The middle of the map, and how many metres of ground its shorter side shows. */
+    get view() {
+      return { ...toEarth(cx, cy), across: Math.min(w - free.left - free.right, h - free.top - free.bottom) / zoomed() };
+    },
     stand,
     choose,
     clear,

@@ -286,3 +286,33 @@ export const area = (r) =>
     const q = r[(i + 1) % r.length];
     return s + p[0] * q[1] - q[0] * p[1];
   }, 0) / 2;
+
+/**
+ * Which way a building faces: the wall direction closest to `front`, and how wide the building is that way. On a corner, the longer side wins.
+ * @returns {{ dir: [number, number], width: number, depth: number }}
+ */
+export function facing(ring, front) {
+  let x = 0,
+    y = 0;
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % ring.length],
+      a = Math.atan2(q[1] - p[1], q[0] - p[0]) * 4, // walls stand at right angles, so count quarter turns
+      l = hyp(q[0] - p[0], q[1] - p[1]);
+    x += Math.cos(a) * l;
+    y += Math.sin(a) * l;
+  });
+  const wall = Math.atan2(y, x) / 4,
+    span = ([ux, uy]) => {
+      const at = ring.map((p) => p[0] * ux + p[1] * uy);
+      return Math.max(...at) - Math.min(...at);
+    };
+  let best;
+  for (let k = 0; k < 4; k++) {
+    const dir = [Math.cos(wall + (k * Math.PI) / 2), Math.sin(wall + (k * Math.PI) / 2)],
+      width = span([-dir[1], dir[0]]),
+      depth = span(dir),
+      score = dir[0] * front[0] + dir[1] * front[1] + (0.25 * width) / (width + depth || 1);
+    if (!best || score > best.score) best = { dir, width, depth, score };
+  }
+  return best;
+}

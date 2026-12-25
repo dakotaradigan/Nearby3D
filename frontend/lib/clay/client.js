@@ -90,7 +90,7 @@ async function maker(desk) {
 /** The maker runs in a worker that has no address of its own, so a path must become a full address first. */
 export const address = (tiles) => tiles && (typeof document === 'undefined' ? String(tiles) : new URL(tiles, document.baseURI).href);
 
-/** @param request { mold }, { find }, { collect } or { street }. @returns a promise of the result. For a mold it is the soft light, and `onShape` gets the clay before that. */
+/** @param request { mold }, { find }, { collect }, { locate }, { signs } or { street }. @returns a promise of the result. For a mold it is the soft light, and `onShape` gets the clay before that. */
 export async function ask(request, signal, onShape) {
   signal?.throwIfAborted();
   const m = await maker(request.mold ? 'clay' : 'map');

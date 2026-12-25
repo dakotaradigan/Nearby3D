@@ -21,7 +21,7 @@ const segDist = (x, y, a, b) => {
     t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
   return hyp(x - a[0] - t * dx, y - a[1] - t * dy);
 };
-const edgeDist = (rings, x, y) => Math.min(...rings.flatMap((r) => r.map((a, i) => segDist(x, y, a, r[(i + 1) % r.length]))));
+export const edgeDist = (rings, x, y) => Math.min(...rings.flatMap((r) => r.map((a, i) => segDist(x, y, a, r[(i + 1) % r.length]))));
 
 // vector tiles store all rings of a feature in one list: outer rings first, each followed by its holes
 function polygons(geom) {
@@ -98,6 +98,7 @@ export async function closest(source, lat, lon, { accuracy = 10, reach = 120, he
         name: b.props['@name'] || null,
         distance: d,
         size,
+        middle: c,
         score: d + (inside ? 0 : size < 25 ? 15 : size < 65 ? 6 : 0) + (heading != null && !inside ? off * 0.25 : 0),
         polys: b.polys,
         props: b.props,
@@ -121,6 +122,18 @@ function middle(polys) {
     });
   }
   return [x / (3 * a), y / (3 * a)];
+}
+
+/** The building that a point belongs to: the one around it, or else the closest one within `reach` metres. */
+export function homeOf([x, y], buildings, reach) {
+  let home = null;
+  for (const building of buildings) {
+    const { polys } = building,
+      distance = polys.some((p) => inPoly(p, x, y)) ? 0 : Math.min(...polys.map((p) => edgeDist(p, x, y)));
+    if (distance < (home ? home.distance : reach)) home = { building, distance };
+    if (!distance) break;
+  }
+  return home;
 }
 
 const CLASS = {
@@ -203,6 +216,7 @@ const WIDTH = {
   steps: 3,
   track: 3,
 };
+const HOME = /house|residential|cabin/;
 const GREEN =
   /^(park|garden|pitch|playground|grass|forest|meadow|cemetery|village_green|recreation_ground|flowerbed|wood|scrub|grassland|heath|dog_park|golf_course|nature_reserve)$/;
 
@@ -249,6 +263,64 @@ function clipLine(line, rad) {
   return out.filter((l) => l.length > 1);
 }
 
+/** The street closest to the building's middle `c`: where it is from there, how wide it is, and its name. */
+function nearestStreet(segments, c, named) {
+  let best = null;
+  for (const f of segments) {
+    if (
+      f.type !== 2 ||
+      f.props.subtype !== 'road' ||
+      !/^(primary|secondary|tertiary|residential|unclassified|living_street|pedestrian|trunk)$/.test(f.props.class) ||
+      (named && !f.props['@name'])
+    )
+      continue;
+    for (const g of f.geom)
+      for (let i = 1; i < g.length; i++) {
+        const [a, b] = [g[i - 1], g[i]].map((p) => [p[0] - c[0], p[1] - c[1]]),
+          dx = b[0] - a[0],
+          dy = b[1] - a[1],
+          t = Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / (dx * dx + dy * dy || 1))),
+          at = [a[0] + t * dx, a[1] + t * dy],
+          far = hyp(...at);
+        if (!best || far < best.far) best = { far, at, wide: WIDTH[f.props.class], name: f.props['@name'] };
+      }
+  }
+  return best;
+}
+/** The smallest base that holds a building and a strip of the street in front of it: its radius, and how far its middle moves to the street. */
+function withStreet(points, { far, at, wide }, to) {
+  if (far < 1 || at[0] * to[0] + at[1] * to[1] < 0.8 * far * hyp(...to)) return null; // the person looks at another side
+  const d = [at[0] / far, at[1] / far];
+  let best = null;
+  for (let s = 0; s < far; s += 0.25) {
+    const move = [d[0] * s, d[1] * s],
+      R = Math.max(1.22 * Math.max(...points.map((p) => hyp(p[0] - move[0], p[1] - move[1]))), far - wide / 2 + 5 - s);
+    if (!best || R < best.R) best = { R, move };
+  }
+  return best;
+}
+/** The line along the top of a pitched roof: a point on it, its direction, and how far the eaves are. */
+function ridgeOf(ring) {
+  const [, dx, dy] = ring.reduce(
+    (best, a, i) => {
+      const b = ring[(i + 1) % ring.length],
+        l = hyp(b[0] - a[0], b[1] - a[1]);
+      return l > best[0] ? [l, (b[0] - a[0]) / l, (b[1] - a[1]) / l] : best;
+    },
+    [0, 1, 0],
+  );
+  const span = (ux, uy) => {
+    const at = ring.map((p) => p[0] * ux + p[1] * uy);
+    return [Math.min(...at), Math.max(...at)];
+  };
+  const [a0, a1] = span(dx, dy),
+    [b0, b1] = span(-dy, dx),
+    long = a1 - a0 >= b1 - b0,
+    [ux, uy] = long ? [dx, dy] : [-dy, dx],
+    [a, b] = [(a0 + a1) / 2, (b0 + b1) / 2];
+  return [a * dx - b * dy, a * dy + b * dx, ux, uy, (long ? b1 - b0 : a1 - a0) / 2].map((v) => +v.toFixed(2));
+}
+
 /** One building (from `closest`) and its surroundings, in metres from its middle. This is what the clay maker reads. */
 export async function gather(source, lat, lon, building, { seenFrom = null } = {}) {
   const c = middle(building.polys),
@@ -259,14 +331,26 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
     .map((f) => parseFloat(f.props.height) || 0);
   const tall = Math.max(parseFloat(building.props.height) || (building.props.num_floors || 0) * 3.3, ...own),
     snug = Math.max(8, r) * (r < 20 ? 1.34 : 1.27);
-  const R = Math.max(snug, Math.min(tall / 2.3, snug * 3.2)),
-    reach = hyp(...c) + R * 1.1;
+  let R = Math.max(snug, Math.min(tall / 2.3, snug * 3.2));
+  const { segment: segments = [] } = await around(source, lat, lon, Math.max(hyp(...c) + R * 1.1, 90), { transportation: ['segment'] }),
+    street = nearestStreet(segments, c, !!seenFrom),
+    // the front is the side that the person looks at, or else the side on the street
+    to = seenFrom ? [seenFrom[0] - c[0], seenFrom[1] - c[1]] : street?.at;
+  // a small building stands back a little, so the street in front of it fits on the base
+  if (street && R === snug && r < 30) {
+    const seen = withStreet(building.polys.flatMap((p) => p[0].map((q) => [q[0] - c[0], q[1] - c[1]])), street, to);
+    if (seen && seen.R < snug * 1.45) {
+      R = Math.max(seen.R, 8);
+      c[0] += seen.move[0];
+      c[1] += seen.move[1];
+    }
+  }
+  const reach = hyp(...c) + R * 1.1;
   const L = await around(source, lat, lon, reach, {
     buildings: ['building', 'building_part'],
     base: ['land', 'land_use', 'water', 'infrastructure'],
     places: ['place'],
   });
-  Object.assign(L, await around(source, lat, lon, Math.max(reach, 90), { transportation: ['segment'] }));
   const sh = ([x, y]) => [+(x - c[0]).toFixed(2), +(y - c[1]).toFixed(2)],
     rings = (p) => p.map((q) => tidy(q.map(sh))),
     rad = R * 1.03;
@@ -297,6 +381,7 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
             full: Math.abs(ringArea(rs[0])),
             tags: mapTags(b.props),
             rings: rs.map((q) => clipDisc(q, rad)).filter((q) => q.length > 2),
+            ...(HOME.test(mapTags(b.props).building) && { ridge: ridgeOf(rs[0]) }),
           });
       }
   place.buildings = place.buildings.filter((b) => b.rings.length);
@@ -331,39 +416,15 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
           if (hyp(x, y) < R) place.points.push({ kind, x, y, tags: {} });
         });
     } else if (f.type === 3 && /^(pier|breakwater)$/.test(f.props.class)) area('pier', f);
+    else if (f.type === 3 && f.props.class === 'parking') area('parking', f);
   }
-  // which side is the front: the side the person looked at, or else the side on the nearest street. The street also gives a name for the base
-  let near_ = 1e9,
-    to = seenFrom && [seenFrom[0] - c[0], seenFrom[1] - c[1]];
-  for (const f of L.segment || []) {
-    if (
-      f.type !== 2 ||
-      f.props.subtype !== 'road' ||
-      !/^(primary|secondary|tertiary|residential|unclassified|living_street|pedestrian|trunk)$/.test(f.props.class)
-    )
-      continue;
-    for (const g of f.geom)
-      for (let i = 1; i < g.length; i++) {
-        const a = sh(g[i - 1]),
-          b = sh(g[i]),
-          dx = b[0] - a[0],
-          dy = b[1] - a[1],
-          t = Math.max(0, Math.min(1, -(a[0] * dx + a[1] * dy) / (dx * dx + dy * dy || 1))),
-          q = [a[0] + t * dx, a[1] + t * dy],
-          d = hyp(...q);
-        if (d < near_ && (!seenFrom || f.props['@name'])) {
-          near_ = d;
-          if (!seenFrom) to = q;
-          place.street = f.props['@name'];
-        }
-      }
-  }
+  if (street) place.street = street.name;
   if (to) {
     const l = hyp(...to) || 1;
     place.front = [+(to[0] / l).toFixed(3), +(to[1] / l).toFixed(3)];
   }
   const seen = new Set();
-  for (const f of L.segment || []) {
+  for (const f of segments) {
     const p = f.props,
       key = p.id + f.tile;
     if (f.type !== 2 || seen.has(key)) continue;

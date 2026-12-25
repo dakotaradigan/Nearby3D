@@ -12,8 +12,8 @@ const option = name => args[args.indexOf(name) + 1];
 const port = Number(args.includes("--port") ? option("--port") : process.env.PORT || 8090);
 const host = args.includes("--host") ? option("--host") : process.env.HOST || "127.0.0.1";
 const types = { ".html": "text/html; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".css": "text/css; charset=utf-8", ".webp": "image/webp", ".glb": "model/gltf-binary", ".ttf": "font/ttf", ".woff2": "font/woff2", ".txt": "text/plain; charset=utf-8" };
-// The hash allows the pages' import map. The clay maker runs WebAssembly in a worker made from a blob, and reads map tiles from Overture.
-const policy = "default-src 'self'; script-src 'self' 'sha256-wKRSYA+tCuy3rch5zJ6luavB97o5/s3VfK/3Mcu5b1U=' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
+// The hash allows the pages' import map. The clay maker runs WebAssembly in a worker made from a blob, and reads map tiles from Overture. A typed place goes to Photon.
+const policy = "default-src 'self'; script-src 'self' 'sha256-wKRSYA+tCuy3rch5zJ6luavB97o5/s3VfK/3Mcu5b1U=' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com https://photon.komoot.io; font-src 'self'; object-src 'none'; base-uri 'self'; frame-ancestors 'none'";
 const handlePlaces = createPlacesHandler({ service: createPlaceService({
   geocoderUrl: process.env.NEARBY3D_GEOCODER_URL || undefined,
   overpassUrl: process.env.NEARBY3D_OVERPASS_URL || undefined,

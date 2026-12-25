@@ -1,9 +1,11 @@
 // The maker's front door: a position or a place goes in, clay comes out. The same code runs in a browser worker, on the page, and in Node.
 import letters from 'nearby3d:letters';
+import { addresses, locate as locateIn } from './addresses.js';
 import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { join, shade, soften } from './pack.js';
-import { closest, gather } from './place.js';
+import { closest, gather, mapTags } from './place.js';
+import { inside, known, signs as signsOf } from './shops.js';
 import { draw } from './street.js';
 import { newest, overture } from './tiles.js';
 
@@ -71,19 +73,25 @@ const lookup = async (where) => {
   return { map, lat, lon, list, sure };
 };
 
-/** The buildings around a position, best guess first. */
+/** The buildings around a position, best guess first. With `shops`, also the shops and other places inside each one. With `addresses`, also its house number and street. */
 export const find = (where) =>
   onMap(async () => {
-    const { list, sure } = await lookup(where);
+    const { map, lat, lon, list, sure } = await lookup(where),
+      [shops, homes] = await Promise.all([
+        where.shops && inside(map, lat, lon, 130, list),
+        where.addresses && addresses(map, lat, lon, 130, list).catch(() => new Map()), // the list of addresses has gaps
+      ]);
     return {
       sure,
       buildings: list.slice(0, where.limit || 12).map((b) => ({
         id: b.id,
-        name: b.name,
+        name: b.name || (shops && known(mapTags(b.props).building, shops.get(b.id))) || null,
         distance: Math.round(b.distance),
         height: parseFloat(b.props.height) || null,
         area: Math.round(b.size),
         outline: b.polys.map((p) => p.map((r) => r.map(([x, y]) => [+x.toFixed(1), +y.toFixed(1)]))),
+        ...(homes && { address: homes.get(b.id)?.text || null }),
+        ...(shops && { shops: shops.get(b.id) || [] }),
       })),
     };
   });
@@ -98,9 +106,34 @@ export const collect = (where) =>
         'no-building',
         where.building ? 'That building is not near this position.' : 'The map shows no building within 120 metres of this position.',
       );
-    const place = await gather(map, lat, lon, hit, { seenFrom: hit.distance < 1 ? null : [0, 0] });
-    return { ...place, name: hit.name || place.street || '', credit: MAP_CREDIT };
+    const reach = 15 + Math.max(...hit.polys.flatMap((p) => p[0].map((q) => Math.hypot(...q)))),
+      nothing = () => new Map(),
+      [place, shops, homes] = await Promise.all([
+        // a person outside sees the side that they face. A spot on the map, with accuracy 0, sees nothing: then the street decides
+        gather(map, lat, lon, hit, { seenFrom: hit.distance < 1 || where.accuracy === 0 ? null : [0, 0] }),
+        inside(map, lat, lon, reach, list).catch(nothing),
+        addresses(map, lat, lon, reach, list).catch(nothing),
+      ]),
+      mine = shops.get(hit.id) || [],
+      address = homes.get(hit.id);
+    return {
+      ...place,
+      name: hit.name || known(place.tags.building, mine) || address?.text || place.street || '',
+      ...(address && { address: address.text, number: address.number, country: address.country }),
+      shops: mine.map(({ name, sign, kind }) => ({ name, sign, kind })),
+      credit: MAP_CREDIT,
+    };
   });
+
+/** Where a house number is on a street, near a position. */
+export const locate = (where) =>
+  onMap(async () => {
+    spot(where);
+    return locateIn(await source(where.tiles), where);
+  });
+
+/** The shops and other places in one tile of the street map, the best known first. */
+export const signs = ({ x, y, tiles }) => onMap(async () => signsOf(await source(tiles), x, y));
 
 /** One tile of the street map, ready to draw. */
 export const street = ({ x, y, z, tiles }) => onMap(async () => draw(await source(tiles), x, y, z));
@@ -136,15 +169,17 @@ export async function mold(order, onShape = () => {}, light = (mesh, paper, rays
   const place = order.place || (await collect(order));
   if (!Array.isArray(place.target?.[0]?.[0]) || !(place.radius > 0)) throw fault('place', 'This place has no building outline.');
   const own = order.look && typeof order.look === 'object' ? order.look : null,
-    guess = fromMap(place),
+    guess = fromMap(place, own?.type),
     // what is not in `look` stays as the map has it
-    look = own ? clean({ ...merge(guess, own, own.floors && !own.front && { front: rows(guess.front, own.floors) }), from: 'person' }) : guess,
+    look = own ? clean({ ...merge(guess, own, (own.floors || own.front) && { front: rows(Array.isArray(own.front) && own.front.length ? own.front : guess.front, own.floors || guess.floors) }), from: 'person' }) : guess,
     // a landmark that the map draws piece by piece needs no guess: the maker builds its parts as they are
     asMapped = !!(place.crafted || place.parts.length > 1) && (!own || keepsShape(place, own)),
     picked = backdrop(look, place.id),
     paper = hex(order.paper) || hex(place.paper) || picked.paper,
     base = hex(order.base) || hex(place.base) || picked.slab,
-    name = short(order.name ?? place.name ?? place.tags.name ?? '');
+    // the base of a home shows only the number, like the plate at the door. A picture of it does not tell the street
+    plate = look.type === 'house' && place.address && place.name === place.address ? place.number : undefined,
+    name = short(order.name ?? plate ?? place.name ?? place.tags.name ?? '');
   const made = build(place, { name, font: bagel(), slab: base, look: asMapped ? null : look, paint: asMapped ? own : null }),
     mesh = await join(made).catch((e) => {
       if (/WebAssembly/.test(e.message))
