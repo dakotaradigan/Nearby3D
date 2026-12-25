@@ -463,4 +463,19 @@ $("real").onclick = () => {
 $("close").onclick = () => $("facts").close();
 $("facts").onclick = event => { if (event.target === $("facts")) $("facts").close(); };
 
+// ---------- a newer version ----------
+// The site names the folder of its version in <base>. A page from the browser's cache, or one that stayed open for days, may be older than the site.
+const version = document.querySelector("base")?.getAttribute("href"), busy = () => shown?.own || !$("find").hidden;
+async function renew() {
+  if (!version || busy()) return; // never take away what a person is making
+  try {
+    const page = await (await fetch(window.location.href.split("#")[0], { cache: "no-cache" })).text(), newest = page.match(/<base href="([^"]+)"/)?.[1];
+    if (!newest || newest === version || busy() || sessionStorage.getItem("clay-version") === newest) return;
+    sessionStorage.setItem("clay-version", newest); // once is enough
+    window.location.reload();
+  } catch { /* offline, or no storage: this version works too */ }
+}
+document.addEventListener("visibilitychange", () => { if (!document.hidden) renew(); });
+renew();
+
 $("picks").firstChild.click();

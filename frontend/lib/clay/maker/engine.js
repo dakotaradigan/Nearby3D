@@ -5,7 +5,7 @@ import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { join, shade, soften } from './pack.js';
 import { closest, gather, mapTags } from './place.js';
-import { boards as boardsOf, inside, known, signs as signsOf } from './shops.js';
+import { boards as boardsOf, inside, known, signs as signsOf, written } from './shops.js';
 import { draw } from './street.js';
 import { newest, overture } from './tiles.js';
 
@@ -73,10 +73,10 @@ const lookup = async (where) => {
   return { map, lat, lon, list, sure };
 };
 
-/** The signs on a building from the map, and what people call it. */
-function named(b, shops = []) {
+/** The signs on a building from the map, and what people call it. `picked` is the name that a person came for. */
+function named(b, shops = [], picked) {
   const tags = mapTags(b.props),
-    list = boardsOf({ use: tags.building, name: b.name, size: b.size, height: parseFloat(tags.height) }, shops);
+    list = boardsOf({ use: tags.building, name: b.name, size: b.size, height: parseFloat(tags.height) }, shops, picked);
   return { boards: list, name: b.name || known(tags.building, shops) || list.find((s) => s.main)?.text || null };
 }
 
@@ -122,7 +122,7 @@ export const collect = (where) =>
         addresses(map, lat, lon, reach, list).catch(nothing),
       ]),
       mine = shops.get(hit.id) || [],
-      { name, boards } = named(hit, mine),
+      { name, boards } = named(hit, mine, where.name),
       address = homes.get(hit.id);
     return {
       ...place,
@@ -148,7 +148,8 @@ export const signs = ({ x, y, tiles }) => onMap(async () => signsOf(await source
 export const street = ({ x, y, z, tiles }) => onMap(async () => draw(await source(tiles), x, y, z));
 
 /** Words for the base. A long name becomes small letters, so stop at a whole word. */
-export function short(t = '') {
+export function short(words = '') {
+  const t = written(words);
   if (t.length <= 28) return t;
   let o = '';
   for (const w of t.split(/ [-–|,(] ?|, /)[0].split(' ')) {
