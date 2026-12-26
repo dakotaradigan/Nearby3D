@@ -228,7 +228,19 @@ await clay.show({
 
 ## What is real and what is guessed
 
-Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, garages, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. The names on the signs come from the map; how the signs look is a guess. When a name gets no sign, `facts.fromMap` says so: "A name that got no sign: …" when no wall is free or the clay letters lack the script, and "No name sign. …" when the map does not say clearly whose building it is. Stadiums and other free-form buildings are the weakest.
+Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, garages, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. The names on the signs come from the map; how the signs look is a guess. When a name gets no sign, `facts.fromMap` says so: "A name that got no sign: …" when no wall is free or the clay letters lack the script, and "No name sign. …" when the map does not say clearly whose building it is.
+
+### Shapes that are not a box with a roof
+
+Most buildings are walls, windows and a roof. Some are not, and the maker shapes these from what the map draws:
+
+- **Shells and sails.** Curved roofs that the map draws piece by piece without a height, like the sails of an opera house. Pieces that meet along a ridge become one pointed shell. A shell leans toward the shell that the map puts below it, and its open end is closed with glass. The base under the shells stays plain: no house windows, no awnings, no name signs. `facts.guessed` then says "How high the curved roofs are. The map has their outlines, but no heights".
+- **Buildings mapped in parts.** When the outline has no height of its own and parts with heights cover most of it, the parts are the building. The outline is only the floor that they stand on. Domes, minarets and tiers then show as the map has them.
+- **Stadiums.** A stadium that the map draws as one outline, with no roof shape, is an open bowl: a rim, tiers of seats, and a field. `facts.guessed` says "The seats and the field. The map has only the outline of the stadium". A stadium that the map draws in parts keeps those parts.
+- **Buildings that are all roof.** A roof as high as its building, like a glass pyramid, starts at the ground and keeps its full height. A glass roof is pale blue.
+- **Monuments.** A building with two or more monument or historic site entries in the map's list of places, and no fewer than its shops, gets arched openings and no awnings.
+
+A look card does not replace these shapes. What the map does not draw, the maker cannot shape: a free-form building that the map gives as a single outline with no parts still becomes a block with windows.
 
 ## Map data
 
