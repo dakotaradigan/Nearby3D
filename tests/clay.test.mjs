@@ -9,10 +9,12 @@ import { PbfWriter } from "pbf";
 import { createClayMap, createClayPlace, findBuildings, findPlaces, findTowns, moldClay, SIGNS } from "nearby3d/clay";
 import { addresses, locate, sameStreet } from "../frontend/lib/clay/maker/addresses.js";
 import { clean, fromMap } from "../frontend/lib/clay/maker/look.js";
+import { LOGOS, logoOf } from "../frontend/lib/clay/maker/logos.js";
 import { boards, inside, known, shop, signs } from "../frontend/lib/clay/maker/shops.js";
 import { decodePlaces } from "../frontend/lib/clay/maker/tiles.js";
 import { readAddress } from "../frontend/lib/clay/search.js";
 import { drawFront, FRONTS, FRONT_PARTS } from "../frontend/clay-fronts.js";
+import { mold } from "../frontend/lib/clay/built/maker.js";
 import { buildClay } from "../scripts/build-clay.mjs";
 import { pageOf, PARTS } from "../scripts/build-site.mjs";
 
@@ -193,6 +195,43 @@ test("the shop that a person picks gets the big sign, also when it is a small on
   assert.deepEqual(boards(row, shops, "Blue Bicycle").map(({ text }) => text), ["Blue Bicycle", "Big Burger", "Taco Corner"]);
   assert.deepEqual(main("Somewhere else"), []);
   assert.deepEqual(boards({ use: "house", size: 200 }, shops, "Blue Bicycle"), [], "never on a home");
+});
+
+test("a company gets its own logo, and nobody else gets it", () => {
+  const fuel = (name, brand, wikidata) => logoOf({ name, brand, wikidata, sign: "fuel" });
+  assert.equal(fuel("76"), "76");
+  assert.equal(fuel("Panjabi Corp", "76", "Q1658320"), "76", "the map knows the brand of a station with another name");
+  assert.deepEqual([fuel("Mobil", "Exxon & Mobil Stations"), fuel("Exxon", "Exxon & Mobil Stations")], ["mobil", "exxon"]);
+  assert.equal(logoOf({ name: "マクドナルド", brand: "マクドナルド", wikidata: "Q38076", sign: "food" }), "mcdonalds", "in every language");
+  for (const [name, sign, key] of [["McDonald’s", "food", "mcdonalds"], ["7-ELEVEN", "groceries", "seveneleven"], ["AT&T", "shop", "att"], ["U.S. Bank", "bank", "usbank"], ["Chick-fil-A", "food", "chickfila"], ["Lowe's Home Improvement", "shop", "lowes"]])
+    assert.equal(logoOf({ name, sign }), key);
+  assert.equal(logoOf({ name: "Wells Fargo Bank", brand: "Wells Fargo Center", sign: "bank" }), "wellsfargo");
+  for (const [name, sign, brand] of [["Shell Vacations Club", "hotel", "Shell"], ["Target Practice", "shop"], ["Apple Montessori", "school", "Apple"], ["Applebee's Grill", "food", "Applebee's"], ["Metro by T-Mobile", "shop", "Metro by T-Mobile"], ["Citizens Bank", "bank", "Citizens Bank"], ["Subway", "train"], ["", "food"]])
+    assert.equal(logoOf({ name, brand, sign }), undefined, name);
+
+  const station = shop({ props: onMap("Panjabi Corp", "gas_station", { confidence: .95, brand: '{"wikidata": "Q1658320", "names": {"primary": "76"}}' }) });
+  const old = shop({ props: onMap("Chevron", "gas_station", { confidence: .9, brand: '{"names": {"primary": "Chevron"}}' }) });
+  assert.deepEqual(boards({ use: "retail", size: 200 }, [station, old]), [{ text: "76", sign: "fuel", logo: "76", main: true }], "a gas station has one brand");
+  assert.equal(known("retail", [station]), "76", "the base says the same as the sign");
+});
+
+test("a logo stands in clay in its own colors, and an app can do without", async () => {
+  for (const [key, [width, ...layers]] of Object.entries(LOGOS)) for (const [color, rings] of layers) {
+    assert.match(color, /^#[0-9a-f]{6}$/, key);
+    for (const ring of rings.split(",")) {
+      const at = ring.split(" ").map(Number);
+      assert(at.length >= 6 && at.length % 2 === 0 && at.every((n, i) => Number.isInteger(n) && Math.abs(n) <= (i % 2 ? 100 : width / 2) + 1), key);
+    }
+  }
+  const station = lot({ building: "retail", height: "5" }, 24, 14, { name: "76", boards: [{ text: "76", sign: "fuel", logo: "76", main: true }, { text: "Starbucks", sign: "coffee", logo: "starbucks", at: [6, -7] }] });
+  const dark = ({ id }) => [{ light: new Float32Array(id.length * 3), flag: new Uint8Array(id.length) }]; // the light takes long and changes no color
+  const colors = async look => new Set((await mold({ place: station, look }, undefined, dark)).mesh.pieces.filter(piece => /sign|logo/.test(piece[7])).map(([color]) => color));
+  const [real, letters, painted] = await Promise.all([undefined, { sign: { logo: false } }, { sign: { color: "#c96fa0" } }].map(colors));
+  for (const [color] of [...LOGOS[76].slice(1), ...LOGOS.starbucks.slice(1)]) assert(real.has(color), `${color} is on the signs`);
+  assert(!letters.has(LOGOS[76][1][0]) && !letters.has(LOGOS.starbucks[1][0]), "letters in place of both logos");
+  assert(!painted.has(LOGOS[76][1][0]) && painted.has(LOGOS.starbucks[1][0]), "a color of your own is for the big sign");
+  assert.deepEqual(clean({ sign: { logo: false } }).sign, { logo: false });
+  assert.deepEqual(clean({ sign: { logo: "yes", text: "A" } }).sign, { text: "A" });
 });
 
 test("the name stands on the clay building, and a person can change it or take it down", async () => {

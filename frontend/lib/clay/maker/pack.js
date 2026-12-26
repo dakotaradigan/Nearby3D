@@ -23,6 +23,7 @@ const KEEP = {
   letter: [0.45, 0.0006],
   leaves: [0.5, 0.0014],
   sign: [0.5, 0.0009],
+  logo: [0.6, 0.0004],
 };
 
 /** Simplify every piece and join them into one mesh. `made` is what `build` returns. */

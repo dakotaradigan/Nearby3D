@@ -102,7 +102,7 @@ The list has places that people walk into, such as shops, restaurants, cinemas, 
 
 ### The names on the building
 
-A shop gets its name in clay letters: a large sign for the shop that fills the building, and small ones for up to two shops inside it. A building with many shops gets up to three small signs for the best-known ones, close to where the map puts them. A supermarket or a mall with its own name keeps that name as the large sign. No tree stands in front of a sign.
+A shop gets its name in clay letters, and a well-known company gets its logo in clay: a large sign for the shop that fills the building, and small ones for up to two shops inside it. A building with many shops gets up to three small signs for the best-known ones, close to where the map puts them. A supermarket or a mall with its own name keeps that name as the large sign. No tree stands in front of a sign.
 
 When a person picks one shop of many, give its name to `show` or `createClayPlace`. That shop then gets the large sign, however small it is:
 
@@ -110,12 +110,15 @@ When a person picks one shop of many, give its name to `show` or `createClayPlac
 await clay.show({ latitude, longitude, building: chosen.id, name: shop.name }); // `chosen` and `shop` from the map's state
 ```
 
-The letters and colors are the package's own. They are not the logo of the company. Homes never get a sign, and a building where people may live gets one only when the map is sure about the shop. A name in two scripts keeps its Latin part, and a name that the clay letters cannot write gets no sign. A sign can be wrong when the map is out of date, so let people correct it:
+The package knows the logos of 64 companies that are common on the map, such as 76, Shell, Starbucks, McDonald's, Target, Walmart, and Chase. They stand only where the map lists that company. All other names use the package's own letters and colors. Homes never get a sign, and a building where people may live gets one only when the map is sure about the shop. A name in two scripts keeps its Latin part, and a name that the clay letters cannot write gets no sign. A sign can be wrong when the map is out of date, so let people correct it:
 
 ```js
 await clay.show({ place: clay.current.place, look: { sign: { text: "Joe's Bakery", color: "#c96fa0" } } });
 await clay.show({ place: clay.current.place, look: { sign: false } }); // no signs
+await clay.show({ place: clay.current.place, look: { sign: { logo: false } } }); // letters in place of logos
 ```
+
+A logo is a trademark of its owner, and this package gives you no right to it. It is there to show which business is at that place. Use `logo: false` when your app needs to do without, for example in an advertisement or on a product that you sell.
 
 ## Options
 
@@ -267,4 +270,4 @@ Errors have a `code` and a `message` that you can show to people.
 
 ## Size and speed
 
-An app loads about 150 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. The map adds about 220 KB (gzipped) for the coasts and the towns, only when it opens. A search for a small town adds about 430 KB once. In tests on a cloud computer without a graphics card, a place took shape in 3 to 7 seconds and its soft light followed 5 to 25 seconds later. Phones are not measured yet.
+An app loads about 200 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. The map adds about 220 KB (gzipped) for the coasts and the towns, only when it opens. A search for a small town adds about 430 KB once. In tests on a cloud computer without a graphics card, a place took shape in 3 to 7 seconds and its soft light followed 5 to 25 seconds later. Phones are not measured yet.
