@@ -27,6 +27,13 @@ Downloaded GLBs retain OpenStreetMap attribution and metadata describing the pla
 - Coasts: [Natural Earth](https://www.naturalearthdata.com/) 1:50m land, in the public domain, through the `world-atlas` package.
 - Towns with 5,000 people or more: [GeoNames](https://www.geonames.org/), under [CC BY 4.0](https://creativecommons.org/licenses/by/4.0/), through the `all-the-cities` package. Only names, regions, and rounded positions are kept. Keep the GeoNames credit with the map.
 
+`frontend/lib/clay/surveys.js` is made by `scripts/build-scans.mjs`, for the reader of laser scans:
+
+- Outlines of the surveys of the US Geological Survey's [3D Elevation Program](https://www.usgs.gov/3d-elevation-program), from the list that [Hobu](https://github.com/hobuinc/usgs-lidar) keeps for the public store. The surveys are in the public domain.
+- Outlines of the surveys in NOAA's [Digital Coast](https://coast.noaa.gov/digitalcoast/), from the catalog of its public store.
+
+Only names, years and rough outlines are kept. The points of a survey are read on the device when a place asks for a scan, and are not included in the package. Keep the credit that `current.credit` gives with a measured place.
+
 `frontend/places/` holds small versions of the seven pictures, for the demo's buttons.
 
 No photo, image generator, or 3D generation service is used. The Space Needle's legs, saucer, and spire and the Pike Place Market sign are shaped by hand. Windows, doors, people, cars, and some colors are illustrative, and proportions are exaggerated. Place names and signs belong to their owners, who do not endorse this project. Keep the map credit with these places and pictures when you show or share them.
@@ -34,7 +41,7 @@ No photo, image generator, or 3D generation service is used. The Space Needle's 
 ## Libraries and fonts
 
 - Three.js, MIT: a peer dependency of the package. `frontend/vendor/three/` holds version 0.160.1 and GLTFLoader for the example pages only. See the included `LICENSE` and `README.md`.
-- `frontend/lib/clay/built/`: contains meshoptimizer, polyclip-ts, PMTiles, vector-tile, pbf, and their dependencies, plus letter outlines from Bagel Fat One (SIL Open Font License). `LICENSES.txt` in that folder has every license text.
+- `frontend/lib/clay/built/`: contains meshoptimizer, polyclip-ts, PMTiles, vector-tile, pbf, and their dependencies, plus letter outlines from Bagel Fat One (SIL Open Font License). `scan.js` in that folder also contains laz-perf (Apache License 2.0), which unpacks the files of a laser survey. `LICENSES.txt` in that folder has every license text.
 - `frontend/lib/clay/signs.js`: the icons for kinds of places are from [Lucide](https://lucide.dev), under the ISC License. The license text is in the file.
 - `frontend/lib/clay/maker/logos.js`: flat, simplified shapes of 64 company logos, for the signs on clay buildings. Most are traced from [theSVG](https://github.com/glincker/thesvg), [brands-logo](https://www.npmjs.com/package/brands-logo), [@xsolla/xui-logos-brand](https://www.npmjs.com/package/@xsolla/xui-logos-brand), and [custom-brand-icons](https://github.com/elax46/custom-brand-icons), all under the MIT License. The logos of 76, Exxon, Mobil, Esso, bp, Texaco, Phillips 66, Conoco, Circle K, Dunkin', Dairy Queen, and the words "Pizza Hut" are drawn for this project with letters under the SIL Open Font License, so they are close to the originals and not exact. The licenses cover the drawings, not the logos: each logo is a trademark of its owner, who does not endorse this project. A logo stands only on a building where the map lists that company.
 - `frontend/fonts/`: DM Sans and Bagel Fat One, used by the demo, under the SIL Open Font License. See `OFL-dm-sans.txt` and `OFL-bagel-fat-one.txt`. The reusable viewer inherits the host app's styling.

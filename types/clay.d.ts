@@ -93,7 +93,8 @@ export interface ClayPlace {
   /** The map data the clay was made from. */
   place: ClayPlaceData;
   credit: ClayCredit[];
-  facts: { fromMap: string[]; guessed: string[]; byHand: string[] };
+  /** `measured` lists what a laser scan gave. It is empty for a place that has its shape from the map. */
+  facts: { fromMap: string[]; guessed: string[]; byHand: string[]; measured: string[] };
   paper: string;
   base: string;
   /** The look that was molded: the map, your corrections, and guesses for the rest. */
@@ -113,10 +114,39 @@ export interface ClayMargin {
 }
 
 export interface ClayState {
-  status: "molding" | "sculpting" | "ready" | "error";
+  /**
+   * With `scan`, three more come after the first `sculpting`. measuring: a laser scan is being read. measured: the clay on the table now has
+   * the shape that a laser measured, and `current` has changed. not-measured: the place keeps the shape of the map.
+   */
+  status: "molding" | "sculpting" | "ready" | "error" | "measuring" | "measured" | "not-measured";
   /** A short sentence to show to a person. */
   message: string;
   error?: Error & { code?: ClayErrorCode };
+  /** With `measuring`: how many bytes of the scan are read so far. */
+  bytes?: number;
+  /** With `not-measured`: why. */
+  reason?: ClayScanReason;
+  /** With `measured` and `not-measured`: which surveys were asked and what they said, for a bug report. */
+  detail?: string;
+}
+
+/**
+ * detailed: the map draws the building in ten or more parts with heights. saver: the browser asks pages to save data.
+ * no-survey: no public survey is flown there. no-points: the surveys have too few points there. differs: the scan speaks against the map,
+ * so the building is newer than the flight, or trees hide it. large: too many points for a phone. unbuilt: the maker could not build the scan.
+ * store, slow: the scan did not load. no-worker: the browser cannot start a worker on this page. blocked: the page forbids WebAssembly.
+ */
+export type ClayScanReason = "detailed" | "saver" | "no-survey" | "no-points" | "differs" | "large" | "unbuilt" | "store" | "slow" | "no-worker" | "blocked";
+
+export interface ClayScanOptions {
+  /** Where measured shapes are kept, so that a building is read from its laser scan only once: `get` and `set` of a `Map` work. The values are plain JSON. */
+  get?(id: string): unknown;
+  set?(id: string, value: unknown): unknown;
+  /**
+   * Your own reader in place of the public stores. For example one that asks your server, so that the stores do not learn where the people of your app are.
+   * `scan` is what an earlier `current.place.scan` held. Without one, `why` is the reason.
+   */
+  read?(place: ClayPlaceData, options: { signal: AbortSignal; onProgress(state: { bytes: number }): void }): Promise<{ scan: unknown; why?: ClayScanReason; bytes?: number }>;
 }
 
 /**
@@ -137,6 +167,11 @@ export type ClayPlaceOptions = ClaySource & {
   zoom?: boolean;
   /** `false` hides the map credit. Show `current.credit` near the clay yourself. */
   credit?: boolean;
+  /**
+   * Experimental, and only for the USA. `true` reads the real shape of a building from a public laser survey after the place is shown,
+   * and works the building again with it. With `get` and `set`, each shape is kept, so the next visit has it at once. See docs/clay.md.
+   */
+  scan?: boolean | ClayScanOptions;
   margin?: ClayMargin;
   onState?(state: ClayState): void;
   /** Aborting removes the clay place. */

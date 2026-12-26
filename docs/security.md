@@ -41,7 +41,7 @@ Provider credentials belong on the backend. Keep the generation budget small whe
 
 Location starts only through the tracker's explicit `locate()` or `start()` call. Cancellation, disposal, and page hiding stop or invalidate tracking; a consumer that cancels from the `requesting` callback does not start a browser location request.
 
-`createClayPlace` and `findBuildings` keep the exact position on the device. They download map tiles that each cover 1 to 5 km directly from Overture Maps or from your own `tiles` address, so that host sees an IP address and a rough area.
+`createClayPlace` and `findBuildings` keep the exact position on the device. They download map tiles that each cover 1 to 5 km directly from Overture Maps or from your own `tiles` address, so that host sees an IP address and a rough area. With the experimental `scan` option, a place also downloads files of a public laser survey from Amazon S3. One file can cover as little as 50 m, so that host sees an IP address and can tell which building it is, or one right next to it. The option is off by default.
 
 `findPlaces` sends the typed text to a search service, Photon by Komoot or your own, with the position that you pass rounded to 0.01 degrees. A typed home address is personal data: tell people where it goes, and send it only when they ask for a search. `findTowns` sends nothing. In the demo page, a photo is drawn in the browser to read its colors, and is never uploaded.
 

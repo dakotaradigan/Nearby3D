@@ -25,6 +25,32 @@ function sign(kind) {
 /** A shop or another place in a building: its sign, its name and what it is. */
 const tag = (kind, shop, props) => el(kind, { className: "tag", ...props }, sign(shop.sign), el("b", { textContent: shop.name }), el("span", { textContent: shop.kind }));
 
+// ---------- real shapes, a test ----------
+// With ?scan in its address, the page reads the real shape of a building from the public laser surveys of the USA. See docs/clay.md.
+const SCAN = new URL(window.location.href).searchParams.has("scan");
+let laser = null; // what the reader of scans said last about the place on the table: { status, message, reason, detail }
+/** A measured shape stays on this device, so a building is read only once. The newest 30 are kept. */
+const kept = (() => {
+  let open;
+  const scans = async mode => (await (open ||= new Promise((ok, no) => {
+    const asking = indexedDB.open("nearby3d-scans", 1);
+    asking.onupgradeneeded = () => asking.result.createObjectStore("scans").createIndex("at", "at");
+    asking.onsuccess = () => ok(asking.result);
+    asking.onerror = asking.onblocked = () => no(asking.error);
+  }))).transaction("scans", mode).objectStore("scans");
+  const done = asking => new Promise((ok, no) => { asking.onsuccess = () => ok(asking.result); asking.onerror = () => no(asking.error); });
+  return {
+    get: async id => done((await scans("readonly")).get(id)),
+    async set(id, value) {
+      const all = await scans("readwrite");
+      await done(all.put(value, id));
+      let extra = await done(all.count()) - 30;
+      // the oldest go first
+      if (extra > 0) all.index("at").openKeyCursor().onsuccess = ({ target: { result: next } }) => { if (next && extra-- > 0) { all.delete(next.primaryKey); next.continue(); } };
+    },
+  };
+})();
+
 // ---------- the clay ----------
 let view, shown = null; // shown: { about, own, title, look, words }
 let asked = null; // what the person wanted last: the arguments of show()
@@ -40,13 +66,14 @@ async function show(options, { about, own = null, title, key = "" }) {
   $("shops").hidden = true;
   document.body.className = "molding";
   $("credit").replaceChildren();
+  laser = null;
   try {
     if (view) await view.show(options);
     else {
       // a quick person picks a building before the first place is ready. Without this, the new model would lie below the old one, out of sight
       starting?.abort();
       const { signal } = starting = new AbortController();
-      view = await createClayPlace({ container: "#view", zoom: true, credit: false, margin: clayMargin(), onState, signal, ...options });
+      view = await createClayPlace({ container: "#view", zoom: true, credit: false, margin: clayMargin(), scan: SCAN && kept, onState, signal, ...options });
     }
   } catch (error) {
     if (error.name === "AbortError") return;
@@ -59,8 +86,14 @@ async function show(options, { about, own = null, title, key = "" }) {
   photo = null;
   label();
 }
-function onState({ status, error }) {
+function onState({ status, message, error, reason, detail }) {
   if (error?.code === "webgl") stop(error);
+  if (/measur/.test(status)) {
+    laser = { status, message, reason, detail: detail ?? laser?.detail };
+    // a change of colors is on its way to the table while the scan is read: the line under the name then waits for it
+    if (shown && view?.current && !document.body.className) label();
+    return;
+  }
   if (status !== "ready") return;
   if (document.body.className === "stopped") label();
   $("hint").className = "on";
@@ -81,10 +114,14 @@ function keep() {
 $("reload").onclick = () => { keep(); window.location.reload(); };
 function label() {
   const { current } = view, guessed = current.facts.guessed.some(fact => /colors/i.test(fact));
-  const from = !current.mapped ? `The map gave the shape and the place. ${shown.look.wall?.color ? "You gave the colors. The windows" : "The colors, windows"} and doors are a guess that you can fix.`
-    : shown.look.wall?.color ? "The shape comes from the map. The colors come from you." : guessed ? "The shape comes from the map. The colors are a guess." : "The shape and the colors come from the map.";
+  const colors = shown.look.wall?.color ? "The colors come from you." : guessed ? "The colors are a guess." : "The colors come from the map.";
+  const from = current.facts.measured?.length ? `A laser from an airplane measured the shape. ${colors}`
+    : !current.mapped ? `The map gave the shape and the place. ${shown.look.wall?.color ? "You gave the colors. The windows" : "The colors, windows"} and doors are a guess that you can fix.`
+    : shown.look.wall?.color || guessed ? `The shape comes from the map. ${colors}` : "The shape and the colors come from the map.";
+  // the reader of scans says how far it is, and why a building kept the shape of the map
+  const reading = laser?.status === "measuring" ? laser.message : laser?.status === "not-measured" ? `${from} ${laser.message}` : from;
   $("name").textContent = shown.title || current.place.address || current.place.name || "Your building";
-  $("line").textContent = shown.about || from;
+  $("line").textContent = shown.about || reading;
   const shops = [...current.shops].sort((a, b) => (b.name === shown.title) - (a.name === shown.title)), more = shops.length - 8;
   $("shops").hidden = !shops.length;
   $("shops").replaceChildren(...shops.slice(0, more > 1 ? 8 : 9).map(shop => tag("div", shop, { role: "listitem" })), ...(more > 1 ? [el("button", { type: "button", className: "tag", textContent: `${more} more`, onclick: () => $("real").click() })] : []));
@@ -480,9 +517,11 @@ working("picture", async () => {
 working("model", async () => save(new File([await view.toGLB()], fileName("glb"), { type: "model/gltf-binary" })));
 
 $("real").onclick = () => {
-  const { facts: { fromMap, guessed, byHand }, shops } = view.current, inside = shops.map(({ name, kind }) => `${name} (${kind.toLowerCase()})`);
+  const { facts: { fromMap, guessed, byHand, measured = [] }, shops } = view.current, inside = shops.map(({ name, kind }) => `${name} (${kind.toLowerCase()})`);
   if (inside.length) inside.push("Shops move, so this list can be out of date.");
-  $("lists").replaceChildren(...[["From the map", fromMap], ["In this building, from the map", inside], ["Made by hand", byHand], ["Guessed by the clay maker", guessed]].filter(([, list]) => list.length)
+  $("laser").hidden = !SCAN;
+  $("laserline").textContent = SCAN && laser?.detail ? `For a bug report: ${laser.detail}` : "";
+  $("lists").replaceChildren(...[["Measured by a laser from an airplane", measured], ["From the map", fromMap], ["In this building, from the map", inside], ["Made by hand", byHand], ["Guessed by the clay maker", guessed]].filter(([, list]) => list.length)
     .map(([title, list]) => el("section", {}, el("h3", { textContent: title }), el("ul", {}, ...list.map(textContent => el("li", { textContent }))))));
   $("facts").showModal();
   $("facth").focus();
@@ -494,7 +533,7 @@ $("facts").onclick = event => { if (event.target === $("facts")) $("facts").clos
 // The site names the folder of its version in <base>. A page from the browser's cache, or one that stayed open for days, may be older than the site:
 // a phone brings a tab back from its cache without asking the site, and the old folder is still there, so the old page works and nobody notices.
 const version = document.querySelector("base")?.getAttribute("href"), build = version?.replace(/\W/g, "");
-for (const node of document.querySelectorAll(".version")) node.textContent = `v${VERSION}`; // small, on every screen: a picture of the page tells which code ran
+for (const node of document.querySelectorAll(".version")) node.textContent = `v${VERSION}${SCAN ? " with laser scans" : ""}`; // small, on every screen: a picture of the page tells which code ran
 $("built").textContent = `Version ${VERSION}${build ? `, site build ${build}` : ""}.`;
 /** In the middle of a search or a change, a person keeps the page that they have. */
 const settled = () => $("find").hidden && $("fixer").hidden;

@@ -3,7 +3,9 @@
  *
  * The built files are committed, because the package installs straight from GitHub and must work without a build step.
  * worker.js holds the same code as a string: bundlers move files around, so a worker started from a string is the one form
- * that works in every one of them. Run `npm run build:clay` after a change in maker/. `npm test` fails if you forget.
+ * that works in every one of them. scan.js is a second worker, which reads laser scans. It carries a WebAssembly unpacker,
+ * so it is a file of its own that loads only when a page asks for a scan.
+ * Run `npm run build:clay` after a change in maker/. `npm test` fails if you forget.
  *
  * Do not name the npm script "build" or "prepare": npm would then install every dev dependency for each person who installs from GitHub.
  */
@@ -26,7 +28,9 @@ Copyright (c) Emanuele (elax46)
 The license covers the drawings. Each logo is a trademark of its owner, who does not endorse this project.
 `;
 // Every library that ends up inside the built files.
-const INCLUDED = ["meshoptimizer", "polyclip-ts", "bignumber.js", "splaytree-ts", "pmtiles", "fflate", "@mapbox/vector-tile", "@mapbox/point-geometry", "pbf"];
+const INCLUDED = ["meshoptimizer", "polyclip-ts", "bignumber.js", "splaytree-ts", "pmtiles", "fflate", "@mapbox/vector-tile", "@mapbox/point-geometry", "pbf", "laz-perf"];
+// laz-perf comes from npm without its license file, so a copy from its repository is kept here.
+const LICENSES = fileURLToPath(new URL("./licenses/", import.meta.url));
 
 /**
  * The outlines of the letters on the base, read once here so the package needs no font reader.
@@ -59,29 +63,40 @@ const letters = {
     b.onLoad({ filter: /.*/, namespace: "letters" }, () => ({ contents: JSON.stringify(outlines()), loader: "json" }));
   },
 };
+/** The unpacker of laser scans is WebAssembly. Its bytes travel inside the worker's own text, so no page has to know where a second file lies. */
+const LAZ = `${nodeModules}laz-perf/lib/worker/`;
+const laz = {
+  name: "laz",
+  setup(b) {
+    b.onResolve({ filter: /^nearby3d:laz$/ }, () => ({ path: `${LAZ}laz-perf.wasm` }));
+    b.onResolve({ filter: /^laz-perf$/ }, () => ({ path: `${LAZ}index.js` })); // the form of it that is made for a worker
+  },
+};
 const bundle = async (entry, format) => {
   const result = await build({
     entryPoints: [`${root}frontend/lib/clay/maker/${entry}`], bundle: true, write: false, metafile: true, format,
-    minify: true, target: "es2022", platform: "browser", legalComments: "none", logLevel: "error", plugins: [letters],
+    minify: true, target: "es2022", platform: "browser", legalComments: "none", logLevel: "error", plugins: [letters, laz], loader: { ".wasm": "binary" },
   });
   return { code: result.outputFiles[0].text, inputs: Object.keys(result.metafile.inputs) };
 };
 
 /** The built files as { name: text }. */
 export async function buildClay() {
-  const [maker, worker] = await Promise.all([bundle("engine.js", "esm"), bundle("worker.js", "iife")]);
-  const used = new Set(maker.inputs.concat(worker.inputs).flatMap(path => path.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1] ?? []));
+  const [maker, worker, scan] = await Promise.all([bundle("engine.js", "esm"), bundle("worker.js", "iife"), bundle("scan-worker.js", "iife")]);
+  const used = new Set([maker, worker, scan].flatMap(({ inputs }) => inputs).flatMap(path => path.match(/node_modules\/((?:@[^/]+\/)?[^/]+)\//)?.[1] ?? []));
   for (const name of used) if (!INCLUDED.includes(name)) throw new Error(`Add ${name} to INCLUDED in build-clay.mjs, so its license ships with it.`);
   const note = "// Built by scripts/build-clay.mjs from ../maker. Do not edit. Licenses: LICENSES.txt\n";
   const license = name => {
     const folder = `${nodeModules}${name}/`;
-    const file = fs.readdirSync(folder).find(entry => /^licen[cs]e/i.test(entry));
+    const file = fs.readdirSync(folder).find(entry => /^licen[cs]e/i.test(entry)), kept = `${LICENSES}${name}.txt`;
     const { version, license: kind } = JSON.parse(fs.readFileSync(`${folder}package.json`, "utf8"));
-    return `${name} ${version} (${kind})\n\n${file ? fs.readFileSync(folder + file, "utf8").trim() : "See the package's own repository."}\n`;
+    const text = file ? fs.readFileSync(folder + file, "utf8") : fs.existsSync(kept) ? fs.readFileSync(kept, "utf8") : "See the package's own repository.";
+    return `${name} ${version} (${kind})\n\n${text.trim()}\n`;
   };
   return {
     "maker.js": note + maker.code,
     "worker.js": `${note}export default ${JSON.stringify(worker.code)};\n`,
+    "scan.js": `${note}export default ${JSON.stringify(scan.code)};\n`,
     "LICENSES.txt": `The built clay maker includes these libraries and one font.\n\n${[...[...INCLUDED.filter(name => used.has(name)), FONT].map(license), LOGOS].join(`\n${"-".repeat(72)}\n\n`)}`,
   };
 }
