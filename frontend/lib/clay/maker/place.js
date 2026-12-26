@@ -197,6 +197,8 @@ export function mapTags(p) {
   set('roof:colour', hex(p.roof_color));
   set('building:material', p.facade_material);
   set('roof:material', p.roof_material);
+  set('layer', p.level);
+  if (p.class === 'stadium') t.leisure = 'stadium';
   return t;
 }
 const WIDTH = {

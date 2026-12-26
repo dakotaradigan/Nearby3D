@@ -23,6 +23,7 @@ import {
 import { mold } from './mold.js';
 import { HAND } from './hand.js';
 import { hang } from './boards.js';
+import { allRoof, arena, landmark, shells } from './forms.js';
 
 const lin = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const NAMED = {
@@ -123,6 +124,12 @@ const OLD = (t) => {
   return y ? y < 1940 : null;
 };
 const MONUMENT = /cathedral|basilica|courthouse|townhall|museum|theatre|palace|parliament/;
+// a curved roof with no colour on the map: most are pale tiles, concrete or metal
+const SHELL = '#f6ecdb',
+  BASE = '#d9c0a8',
+  GLASSY = '#a5cfdc',
+  SEATS = ['#c95f4b', '#4f7fb0', '#e0a640', '#5f9a8c'],
+  PITCH = ['#8fb857', '#7da64e'];
 
 const STOREY = { house: 2.9, apartments: 3.1, shop: 3.8, office: 3.7, church: 4.2, public: 4, industrial: 4.2 };
 /**
@@ -187,7 +194,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     num = (v) => {
       const n = parseFloat(v);
       return Number.isFinite(n) ? n : null;
-    };
+    },
+    // does the map say how high this is
+    sized = (t) => ['height', 'building:height', 'building:levels', 'roof:height', 'min_height'].some((k) => num(t[k]) != null);
 
   // ---------- turn the place so its front faces you ----------
   const edges = place.target.flatMap((p) => p[0].map((a, i) => [a, p[0][(i + 1) % p[0].length]])),
@@ -226,7 +235,24 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     front = place.front.map((v) => v / l);
   }
   // a home is known by its front, so it turns a little less to the side
-  const aside = look?.type === 'house' ? 0.36 : 0.5,
+  const aside = look?.type === 'house' ? 0.36 : 0.5;
+  if (!crafted && !look && place.parts.length > 1) {
+    // sails are known from the side. Turn them so that their open ends also show
+    const flat = (rs) => rs.map((r) => r.map(([x, y]) => [x / R, y / R])),
+      aims = shells([{ tags, polys: place.target.map(flat), main: true }, ...place.parts.map((p) => ({ tags: p.tags, polys: [flat(p.rings)], noH: !sized(p.tags) }))], R, 0)
+        .filter((g) => g.aim)
+        .sort((a, b) => b.size - a.size);
+    if (aims.length) {
+      const all = aims.reduce((s, g) => [s[0] + g.aim[0] * g.size, s[1] + g.aim[1] * g.size], [0, 0]),
+        [dx, dy] = aims[0].aim,
+        shown = ([x, y]) => (x * Math.cos(aside) + y * Math.sin(aside)) * all[0] + (y * Math.cos(aside) - x * Math.sin(aside)) * all[1];
+      front = [
+        [dy, -dx],
+        [-dy, dx],
+      ].sort((a, b) => shown(b) - shown(a))[0];
+    }
+  }
+  const
     yaw = Math.atan2(front[0], -front[1]) - (look?.seen === 'right' ? -aside : aside),
     cy = Math.cos(yaw),
     sy = Math.sin(yaw);
@@ -318,6 +344,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       polys: [TR(p.rings)],
       H: HM(p.tags),
       min: num(p.tags.min_height) ?? (num(p.tags['building:min_level']) || 0) * 3.2,
+      noH: !sized(p.tags),
     })),
   ];
   // the outline often carries the height of the very top. When its parts reach that top too, the outline itself is only as high as the lowest part on the ground
@@ -329,6 +356,33 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       vols[0].mast = vols[0].H;
       vols[0].H = low.length ? Math.min(...low) : Math.min(...P.map((v) => v.min));
     }
+  }
+  // an outline with no height of its own, under parts that have theirs: the parts are the building. The outline is only the floor that they stand on
+  let shaped = false;
+  if (!crafted && place.parts.length) {
+    const P = vols.slice(1).filter((v) => v.H && !(v.min > 1)),
+      xs = mainRings.flatMap((p) => p[0].map((q) => q[0])),
+      zs = mainRings.flatMap((p) => p[0].map((q) => q[1])),
+      [x0, x1, z0, z1] = [Math.min(...xs), Math.max(...xs), Math.min(...zs), Math.max(...zs)];
+    let all = 0,
+      held = 0;
+    for (let i = 0.5; i < 24; i++)
+      for (let j = 0.5; j < 24; j++) {
+        const x = x0 + ((x1 - x0) * i) / 24,
+          z = z0 + ((z1 - z0) * j) / 24;
+        if (!mainRings.some((p) => inside(p, x, z))) continue;
+        all++;
+        if (P.some((v) => inside(v.polys[0], x, z))) held++;
+      }
+    shaped = P.length > 1 && held >= 0.6 * all;
+    if (shaped && P.length > 2 && vols[0].H == null) vols[0].H = Math.max(0.6, Math.min(...P.map((v) => v.H)));
+  }
+  // a stadium that the map draws as one outline: an open bowl
+  const bowl = !look && !shaped && arena(place);
+  if (bowl) {
+    vols[0].H ??= clamp(0.16 * Math.sqrt(Math.abs(area(place.target[0][0]))), 12, 45);
+    // the opening in its roof is not a hole in the ground
+    vols[0].polys = vols[0].polys.map((p) => [p[0]]);
   }
   const hts = vols.map((v) => v.H).filter(Boolean),
     hi_ = Math.round(Math.max(...hts)),
@@ -373,6 +427,16 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       v.min = under.H;
     }
   }
+  // ---------- free forms: what is not a box with a roof ----------
+  const sails = crafted || look ? [] : shells(vols, R, vols[0].H),
+    // a building that is known by its roof keeps a plain base under it: no house windows, no awnings, no name boards
+    plain = bowl || (!crafted && !look && allRoof(tags)) || sails.reduce((s, g) => s + g.size, 0) > 0.12 * vols[0].A * R * R,
+    // a monument or a historic site: arched openings, and no awnings
+    famed = !crafted && !look && !plain && landmark(place);
+  vols = vols.filter((v) => !v.gone);
+  if (plain) place = { ...place, boards: [], shops: [] };
+  if (sails.length) guess.push('How high the curved roofs are. The map has their outlines, but no heights');
+  if (bowl) guess.push('The seats and the field. The map has only the outline of the stadium');
   if (place.parts.length)
     real.push(`${place.parts.length} building parts` + (vols.some((v) => v.tags['roof:shape']) ? `, with their roof shapes` : ''));
   // stretch squat places a little so they read as toys
@@ -380,10 +444,14 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     hs = clamp(1.32, 0.5 / (top / R), 1.9 / ((top / R) * 1.6)) / R;
   const slim = top / R,
     tall = !crafted ? 0 : place.hand === 'needle' ? (2.16 * top) / 184.4 : slim > 1.3 ? Math.min(2.1, 1.19 + (slim - 1.3) * 0.55) : 0;
-  const S = tall ? tall / top : clamp(hs * R, 1.05, 1.75) / R;
+  // a bowl stays low, so that you can look into it
+  const S = tall ? tall / top : bowl ? clamp((0.24 * R) / top, 0.7, 1.75) / R : clamp(hs * R, 1.05, 1.75) / R;
   const ownWall = clayify(paint?.wall?.color),
     ownRoof = clayify(paint?.roof?.color),
-    wallC = ownWall || clayify(tags['building:colour']) || rand.pick(PAL.wall[type] || PAL.wall.yes),
+    wallC =
+      ownWall ||
+      clayify(tags['building:colour']) ||
+      (plain ? BASE : (famed && clayify(tags['roof:colour'])) || rand.pick(PAL.wall[famed ? 'church' : type] || PAL.wall.yes)),
     roofC = ownRoof || clayify(tags['roof:colour']) || (kiosk ? PAL.trim : rand.pick(PAL.roof));
   if (paint) real.push('The changes you made');
   if (!look && !(ownWall && ownRoof))
@@ -439,11 +507,13 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
           }, 0),
           z = r.reduce((s, p) => s + p[1], 0) / r.length;
         return A > 0.02 && A / P > 0.028 && !(look?.type === 'house' && A < b.full * (b.ridge ? 0.4 : 0.62)) && !(z > (look ? 0.42 : 0.55));
-      });
+      })
+      // what the map draws inside a bowl is a stand or a roof of the stadium itself
+      .filter((b) => !(bowl && inside(vols[0].polys[0], ...b.polys[0].reduce((c, p) => [c[0] + p[0] / b.polys[0].length, c[1] + p[1] / b.polys[0].length], [0, 0]))));
 
   for (const v of vols) {
     const W = v.W;
-    if (W < 0.075 && v.under) {
+    if (W < 0.075 && v.under && !v.shell) {
       // finials: far too thin for fingers, so make them chunky
       const k = 1.9,
         kv = 1.45,
@@ -509,14 +579,16 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       for (let i = 0; i < f.g.length; i++) f.g[i] -= 0.01;
       f.min -= 0.01;
     }
-    v.rise = v.roof === 'flat' || v.roof === 'none' ? 0 : clamp((v.rH || 3) * S, 0.06, v.roof === 'dome' ? (0.9 * W) / 2 + 0.05 : 0.34);
-    if (/dome/.test(v.roof)) v.rise = Math.max(v.rise, -f.min * 0.92);
+    // a roof as high as its building: a glass pyramid, a tent. It is all roof, so it keeps its full height
+    const tent = !crafted && !v.shell && allRoof({ ...v.tags, height: v.H, min_height: v.min });
+    v.rise = v.roof === 'flat' || v.roof === 'none' ? 0 : clamp((v.rH || 3) * S, 0.06, v.shell || tent ? 1.1 : v.roof === 'dome' ? (0.9 * W) / 2 + 0.05 : 0.34);
+    if (/dome/.test(v.roof) && !v.shell) v.rise = Math.max(v.rise, -f.min * 0.92);
     // one plane that falls toward a compass direction. The legs of the Eiffel Tower are mapped this way, so it can be as tall as the map says
     const falls = !crafted && v.roof === 'skillion' && v.rH ? num(v.tags['roof:direction']) : null;
     if (falls != null) v.rise = v.rH * S;
     // where a tall roof is cut short, the wall goes up to meet it. Nothing on top may float
     const roofTall = v.rH ? (crafted ? v.rH * S : Math.min(v.rH * S, v.rise)) : 0;
-    if (v.rise) v.y1 = Math.max(v.y0 + (v.under ? 0.02 : 0.13), v.H * S + G - roofTall);
+    if (v.rise) v.y1 = Math.max(v.y0 + (v.under || tent ? 0.02 : 0.13), v.H * S + G - roofTall);
     const ring = v.polys[0][0],
       n = ring.length,
       sgn = area(ring) > 0 ? 1 : -1;
@@ -538,10 +610,12 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       e.gable =
         e.party || (/gabled|gambrel|round/.test(v.roof) && e.L < short * 1.12 && convex(i) && convex((i + 1) % n) && W > short * 1.05);
     });
+    if (v.shell) ed.forEach((e, i) => (e.gable = v.inner.has(i) || v.open.has(i)));
     if (ed.every((e) => e.gable)) ed.forEach((e) => (e.gable = false));
     v.ed = ed;
     if (v.rise) {
-      const ev = ed.filter((e) => !e.gable);
+      // the pieces of one shell share their eaves, so their surfaces meet
+      const ev = v.shell ? v.shell.parts.flatMap((u) => u.polys[0][0].map((a, i, r) => ({ a, b: r[(i + 1) % r.length], skip: u.inner.has(i) || u.open.has(i) })).filter((e) => !e.skip)) : ed.filter((e) => !e.gable);
       v.e = new Field(
         v.polys,
         0.007,
@@ -584,7 +658,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       const r = v.polys[0][0],
         d = r.map((p) => hyp(p[0] - v.mid[0], p[1] - v.mid[1])),
         m = d.reduce((a, b) => a + b, 0) / d.length;
-      if (v.roof === 'dome' && r.length > 7 && d.every((q) => Math.abs(q - m) < m * 0.17)) {
+      if (v.roof === 'dome' && !v.shell && r.length > 7 && d.every((q) => Math.abs(q - m) < m * 0.17)) {
         v.round = m + (v.under && !v.under.main && v.y1 - v.y0 < 0.25 ? 0.012 : 0.004);
         v.rise = Math.max(v.rise, v.round * (v.round < 0.09 ? 1.15 : 0.95));
         const R0 = v.round,
@@ -593,6 +667,38 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       }
     }
     v.top = (x, z) => (f.at(x, z) < 0 ? v.y1 + (v.prof ? v.prof(x, z) : 0) : -1);
+    if (bowl && v.main) {
+      // a rim, tiers of seats that step down from it, and the field in the middle
+      const m = -f.min,
+        rimW = Math.max(0.022, 0.09 * m),
+        dF = 0.58 * m,
+        yF = G + 0.022,
+        n = clamp(Math.round((v.y1 - yF) / 0.045), 3, 7),
+        // the long side of the outline: the field is mown in stripes across it
+        c = ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length], [0, 0]),
+        [xx, xz, zz] = ring.reduce((s, p) => [s[0] + (p[0] - c[0]) ** 2, s[1] + (p[0] - c[0]) * (p[1] - c[1]), s[2] + (p[1] - c[1]) ** 2], [0, 0, 0]),
+        a = 0.5 * Math.atan2(2 * xz, xx - zz),
+        stair = (t) => Math.floor(t) + clamp((t - Math.floor(t) - 0.7) / 0.3, 0, 1),
+        seat = (x, z) => yF + ((v.y1 - 0.03 - yF) * stair(clamp((dF + f.at(x, z)) / (dF - rimW), 0, 1) * n)) / n;
+      v.bowl = {
+        rimW,
+        dF,
+        yF,
+        seat,
+        stripe: clamp((m - dF) / 4.5, 0.035, 0.09),
+        along: (x, z) => (x - c[0]) * Math.cos(a) + (z - c[1]) * Math.sin(a),
+        top: (x, z) => (-f.at(x, z) < rimW ? v.y1 : seat(x, z)),
+      };
+      v.top = (x, z) => (f.at(x, z) < 0 ? v.bowl.top(x, z) : -1);
+    }
+  }
+  for (const g of sails) {
+    // one curve for the whole shell: steep at the eaves, and still climbing at the ridge, so the two halves meet in a point
+    const m = Math.max(...g.parts.map((v) => v.in)),
+      D = Math.max(...g.parts.map((v) => v.rise)),
+      c = g.parts.some((v) => v.inner.size) ? 1.5 : 1,
+      arc = (q) => Math.sqrt(Math.max(0, c * c - (c - q) ** 2) / (2 * c - 1));
+    for (const v of g.parts) Object.assign(v, { in: m, rise: D, prof: (x, z) => D * arc(clamp(v.e.at(x, z) / m, 0, 1)) });
   }
   if (look) {
   } else if (vols.some((v) => v.tags['roof:shape']) && !place.parts.length) real.push(`Roof type: ${tags['roof:shape']}`);
@@ -1024,9 +1130,27 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     vols.forEach((v, i) => {
       const t = v.tags,
         w = (!v.tiny && ownWall) || clayify(t['building:colour']) || wallC,
-        rc = (!v.tiny && ownRoof) || clayify(t['roof:colour']) || (v.roof === 'flat' ? null : roofC),
+        glassy = !crafted && /glass/.test(t['roof:material'] || '') && !ownRoof && !t['roof:colour'] && v.roof !== 'flat',
+        rc = (!v.tiny && ownRoof) || clayify(t['roof:colour']) || (v.roof === 'flat' ? null : glassy ? GLASSY : roofC),
         gold = /gold/.test(t['building:material'] || ''),
         st = { stage: 5, order: i };
+      if (v.shell) {
+        // one lump of clay under the curve, cut off straight where the shell is open. It reaches a little over its outline, so the halves of a shell close up
+        const k = Math.cos(Math.atan(v.rise / v.in)),
+          over = Math.max(0.004, 0.75 / R),
+          lump = (x, y, z, down, out) => smax(smax((y - v.y1 - v.prof(x, z)) * k + down, v.f.at(x, z) - over - out, 0.012), v.y1 - 0.014 - y, 0.01);
+        add('roof', mesh((x, y, z) => lump(x, y, z, 0, 0) + lumps(x, y, z, i), solid(v), 0.0095), ownRoof || clayify(t['roof:colour']) || SHELL, { ...st, stage: 6, gloss: 0.2 });
+        if (v.open.size) {
+          // a sheet of glass closes the open end. The clay of the shell stays in view all around it
+          const mouth = new Field(v.polys, 0.007, 0.12, 0, [...v.open].map((n) => [v.ed[n].a, v.ed[n].b]));
+          add('pane', mesh((x, y, z) => smax(lump(x, y, z, 0.02, 0.006), mouth.at(x, z) - 0.014, 0.004) + lumps(x, y, z, i) * 0.5, solid(v), 0.008), PAL.glass, {
+            ...st,
+            stage: 7,
+            gloss: 0.55,
+          });
+        }
+        return;
+      }
       if (v.tiny) {
         add(
           'finial',
@@ -1055,6 +1179,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
               let q = extrude(p, y - my, h, 0.017);
               if (v.rise && v.roof !== 'dome' && y > v.y1 - 0.05)
                 q = Math.min(q, smax(smax(p, (y - v.y1 - v.prof(x, z) + 0.03) * Math.min(0.75, v.steep || 1), 0.01), v.y1 - 0.05 - y, 0.01));
+              if (v.bowl) q = smax(q, (y - v.bowl.top(x, z)) * 0.7, 0.006);
               return q + lumps(x, y, z, i);
             },
             solid(v),
@@ -1120,6 +1245,43 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
         );
         return;
       }
+      if (v.bowl) {
+        const B = v.bowl,
+          [a, b, c, d] = v.f.box;
+        add(
+          'seats',
+          mesh(
+            (x, y, z) => {
+              const D = -v.f.at(x, z);
+              // the seats reach into the rim, so the rim alone makes the step down to them
+              return smax(smax(Math.max(B.rimW - 0.014 - D, D - B.dF), (y - B.seat(x, z) - 0.006) * 0.7, 0.004), B.yF - 0.012 - y, 0.004) + lumps(x, y, z, i) * 0.5;
+            },
+            solid(v),
+            0.0095,
+          ),
+          rand.pick(SEATS),
+          { ...st, stage: 6, order: i + 0.5 },
+        );
+        PITCH.forEach((col, k) =>
+          add(
+            'field',
+            mesh(
+              (x, y, z) =>
+                smax(
+                  smax(B.dF - 0.004 + v.f.at(x, z), Math.abs(y - B.yF - 0.004) - 0.008, 0.004),
+                  (k ? 1 : -1) * Math.sin((Math.PI * B.along(x, z)) / B.stripe) * (B.stripe / Math.PI),
+                  0.004,
+                ) +
+                lumps(x, y, z) * 0.4,
+              [a, B.yF - 0.02, b, c, B.yF + 0.03, d],
+              0.0095,
+            ),
+            col,
+            { ...st, stage: 7, order: i + 0.6 + k * 0.1 },
+          ),
+        );
+        return;
+      }
       if (v.roof === 'flat') {
         if (rc)
           add(
@@ -1166,9 +1328,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
           0.0095,
         ),
         rc || roofC,
-        { ...st, stage: 6, gloss: dome ? 0.25 : 0 },
+        { ...st, stage: 6, gloss: glassy ? 0.5 : dome ? 0.25 : 0 },
       );
-      if (!dome && !church && v.main) {
+      if (!dome && !church && v.main && !glassy) {
         // chimneys
         for (let k = 0, m = 0; k < 60 && m < (type === 'house' ? 1 : 3); k++) {
           const x = rand.range(v.f.box[0], v.f.box[2]),
@@ -1280,7 +1442,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   const free = main.ed.filter((e) => !e.party && e.L > 0.07),
     near = (x, z) => free.map((e) => ({ e, d: segDist(x, z, e.a, e.b) })).sort((a, b) => a.d - b.d)[0];
   const spots = [];
-  if (!look)
+  if (!look && !plain)
     for (const p of doors) {
       const [x, z] = T([p.x, p.y]),
         n = near(x, z);
@@ -1291,10 +1453,11 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     (p) =>
       (p.tags.shop || /restaurant|cafe|bar|pub|fast_food|pharmacy|bank/.test(p.tags.amenity || '')) &&
       place.target.some((q) => inside(q, p.x, p.y)) &&
-      !kiosk,
+      !kiosk &&
+      !famed,
   );
   const byRoad = [...free].sort((a, b) => roadAt(...a.m) - a.L * 0.2 - (roadAt(...b.m) - b.L * 0.2));
-  if (!look && !spots.length && byRoad.length && !kiosk) {
+  if (!look && !spots.length && byRoad.length && !kiosk && !plain) {
     const e = byRoad[0];
     spots.push({ x: e.m[0], z: e.m[1], e });
     guess.push('The front door');
@@ -1454,7 +1617,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     windowAt([x, G + 0.02 + fl0 * 0.42, z], e.N, W / 2 - 0.016, fl0 * 0.34, false, PAL.trim, o);
   };
   const stre = byRoad.filter((e) => roadAt(...e.m) < 0.5);
-  if (!look)
+  if (!look && !plain)
     for (const p of shops) {
       const [x, z] = T([p.x, p.y]);
       const c = stre.map((e) => ({ e, d: segDist(x, z, e.a, e.b) })).sort((a, b) => a.d - b.d);
@@ -1827,7 +1990,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       guess,
     });
   let wins = 0;
-  if (!look)
+  if (!look && !plain)
     for (const v of vols) {
       if (v.tiny || kiosk || (crafted && place.hand === 'needle')) continue;
       const col = (ownWall || clayify(v.tags['building:colour']) || wallC) === '#f6ecdb' ? '#dcc49c' : PAL.trim;
@@ -1885,7 +2048,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
               h = clamp(fh * (church ? 0.33 : 0.29), 0.018, church ? 0.115 : 0.07),
               w = diner ? p.sp * 0.36 : clamp(Math.min(p.sp * 0.24, h * 0.78), 0.012, 0.03);
             if (taken.some((t) => t.e === p.e && Math.abs(t.u - p.u) < t.w + w && y - h < t.y && !t.skipDoor)) continue;
-            windowAt([p.x, y, p.z], p.N, w, h, old && (church || k === F - 1 || monument), col, {
+            windowAt([p.x, y, p.z], p.N, w, h, famed || (old && (church || k === F - 1 || monument)), col, {
               stage: 7,
               lit: church ? 0.06 : 0.16,
               order: 0.3 + y * 3 + Math.atan2(p.x, p.z) * 0.12,

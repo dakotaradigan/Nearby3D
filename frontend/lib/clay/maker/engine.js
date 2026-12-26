@@ -3,6 +3,7 @@ import letters from 'nearby3d:letters';
 import { addresses, locate as locateIn } from './addresses.js';
 import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
+import { allRoof, arena } from './forms.js';
 import { join, shade, soften } from './pack.js';
 import { closest, gather, mapTags } from './place.js';
 import { boards as boardsOf, inside, known, signs as signsOf, written } from './shops.js';
@@ -183,7 +184,9 @@ export async function mold(order, onShape = () => {}, light = (mesh, paper, rays
     // what is not in `look` stays as the map has it
     look = own ? clean({ ...merge(guess, own, (own.floors || own.front) && { front: rows(Array.isArray(own.front) && own.front.length ? own.front : guess.front, own.floors || guess.floors) }), from: 'person' }) : guess,
     // a landmark that the map draws piece by piece needs no guess: the maker builds its parts as they are
-    asMapped = !!(place.crafted || place.parts.length > 1) && (!own || keepsShape(place, own)),
+    // nor does a shape that no look card can describe: a stadium bowl, or a building that is all roof
+    free = !place.crafted && (arena(place) || allRoof(place.tags)),
+    asMapped = !!(place.crafted || place.parts.length > 1 || free) && (!own || free || keepsShape(place, own)),
     picked = backdrop(look, place.id),
     paper = hex(order.paper) || hex(place.paper) || picked.paper,
     base = hex(order.base) || hex(place.base) || picked.slab,

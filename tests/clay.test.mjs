@@ -8,7 +8,10 @@ import * as places from "nearby3d/places";
 import { PbfWriter } from "pbf";
 import { createClayMap, createClayPlace, findBuildings, findPlaces, findTowns, moldClay, SIGNS } from "nearby3d/clay";
 import { addresses, locate, sameStreet } from "../frontend/lib/clay/maker/addresses.js";
+import { build } from "../frontend/lib/clay/maker/build.js";
+import { allRoof, arena, landmark } from "../frontend/lib/clay/maker/forms.js";
 import { clean, fromMap } from "../frontend/lib/clay/maker/look.js";
+import { mapTags } from "../frontend/lib/clay/maker/place.js";
 import { LOGOS, logoOf } from "../frontend/lib/clay/maker/logos.js";
 import { boards, inside, known, shop, signs } from "../frontend/lib/clay/maker/shops.js";
 import { decodePlaces } from "../frontend/lib/clay/maker/tiles.js";
@@ -428,4 +431,91 @@ test("a home can have two wall colors, stone, a narrow roof and a window that st
   // the stone stands only at the front, so it tells which way the front looks
   const [x, z] = [0, 2].map(k => all.stone.at.reduce((sum, p) => sum + p[k], 0) / all.stone.at.length), out = part => Math.max(...part.at.map(p => (p[0] * x + p[2] * z) / Math.hypot(x, z)));
   assert(out(all.bay) > out(all.upper) + .02, "the bay stands out from the wall");
+});
+
+// ---------- shapes that are not a box with a roof ----------
+const kinds = (made, kind) => made.pieces.filter(piece => piece.kind === kind);
+const topOf = pieces => Math.max(...pieces.flatMap(piece => Array.from({ length: piece.pos.length / 3 }, (_, i) => piece.pos[i * 3 + 1])));
+const shaped = place => build({ areas: [], buildings: [], roads: [], points: [], parts: [], lat: 0, lon: 0, front: [0, -1], ground: "paved", ...place }, { name: "" });
+const oval = (a, b, n = 28) => Array.from({ length: n }, (_, i) => [Math.cos(i / n * 2 * Math.PI) * a, Math.sin(i / n * 2 * Math.PI) * b]);
+
+test("curved roofs that the map draws without a height become shells that meet in a ridge", () => {
+  // two shells on one base: each is two halves along a ridge, and the map says only "round" and which lies over which
+  const half = (x0, x1, side, layer, more) => ({ id: "", tags: { building: "yes", "roof:shape": "round", layer: String(layer), ...more },
+    rings: [[[x0, 0], [x1, 0], [x1 - 3, side * 8], [(x0 + x1) / 2, side * 11], [x0 + 3, side * 8]]] });
+  const hall = more => ({ id: "hall", tags: { building: "public", "building:levels": "2" }, radius: 60, target: [[[[-45, -25], [45, -25], [45, 25], [-45, 25]]]],
+    parts: [half(-30, 2, 1, 3, more), half(-30, 2, -1, 3, more), half(-2, 26, 1, 2, more), half(-2, 26, -1, 2, more)] });
+  const made = shaped(hall()), roofs = kinds(made, "roof");
+  assert.equal(roofs.length, 4);
+  assert(roofs.every(roof => roof.color === "#f6ecdb"), "a shell with no color on the map is pale");
+  const tops = roofs.map(roof => topOf([roof])).sort((a, b) => a - b), base = topOf(kinds(made, "wall"));
+  assert(tops[0] > base + .15, "a shell is about as tall as it is wide");
+  assert(tops[1] - tops[0] < .02 && tops[3] - tops[2] < .02, "the two halves of a shell meet at one height");
+  assert(tops[3] > tops[1] + .03, "the shell that the map puts on top is the taller one");
+  assert.equal(kinds(made, "frame").length, 0, "the base under the shells stays plain");
+  assert(kinds(made, "pane").length > 0, "the open end of a shell is closed with glass");
+  assert(made.guess.includes("How high the curved roofs are. The map has their outlines, but no heights"));
+  // with heights on the map, they are ordinary roofs
+  const sized = shaped(hall({ height: "20", "roof:height": "8" }));
+  assert(!sized.guess.some(line => /curved roofs/.test(line)));
+  assert(kinds(sized, "frame").length > 0);
+});
+
+test("parts with heights win over an outline that has none", () => {
+  const box = (r, x = 0, y = 0) => [[[x - r, y - r], [x + r, y - r], [x + r, y + r], [x - r, y + r]]];
+  const part = (rings, tags) => ({ id: "", tags: { building: "yes", ...tags }, rings });
+  const tomb = { id: "tomb", tags: { building: "public" }, radius: 50, target: [box(30)],
+    parts: [part(box(30), { height: "8" }), part(box(14), { height: "30" }), part(box(8), { min_height: "30", height: "55", "roof:shape": "dome", "roof:height": "20" }), part(box(3, 26, 26), { height: "40" })] };
+  const made = shaped(tomb);
+  assert(made.real.includes("Heights, from 8 m to 55 m"), made.real.join(" | "));
+  assert(!made.guess.some(line => /^Height\./.test(line)));
+  const outline = made.pieces.find(piece => piece.kind === "plinth"), walls = kinds(made, "wall").map(wall => topOf([wall])).sort((a, b) => a - b);
+  assert(outline && walls[0] < walls[walls.length - 1] * .35, "the outline is only the floor under the parts");
+  // a few small parts do not speak for the whole outline
+  const yard = shaped({ ...tomb, parts: tomb.parts.slice(3) });
+  assert(yard.guess.some(line => /^Height\./.test(line)));
+});
+
+test("a stadium that the map draws as one outline is a bowl with seats around a field", async () => {
+  const ground = { id: "ground", tags: { building: "public", leisure: "stadium", height: "40" }, radius: 150, target: [[oval(130, 110), oval(70, 50)]] };
+  assert(arena(ground));
+  assert(!arena({ ...ground, tags: { ...ground.tags, "roof:shape": "dome" } }), "a dome is not an open bowl");
+  assert(!arena({ ...ground, target: [[oval(30, 25)]] }), "a small hall is not");
+  assert(arena({ ...ground, target: [[oval(130, 110)]] }), "a large round outline is, with or without the opening in its roof");
+  assert(!arena({ ...ground, tags: { building: "public" } }));
+  const made = shaped(ground), seats = kinds(made, "seats"), rim = topOf(kinds(made, "wall"));
+  assert.equal(seats.length, 1);
+  assert.equal(kinds(made, "field").length, 2, "the field is mown in two greens");
+  assert.equal(kinds(made, "frame").length, 0, "a bowl has no house windows");
+  assert(rim < .3, `the rim is ${rim.toFixed(2)} high, low enough to look into the bowl`);
+  assert(topOf(seats) < rim && topOf(seats) > rim - .06 && topOf(kinds(made, "field")) < .08, "the seats step down from the rim to the field");
+  assert(made.guess.includes("The seats and the field. The map has only the outline of the stadium"));
+  // with no parts on the map, it is still built from the map, and a look card does not turn it into a block
+  const clay = await moldClay({ place: { ...ground, areas: [], buildings: [], roads: [], points: [], parts: [], lat: 0, lon: 0 }, name: "", look: { type: "office", floors: 9 } });
+  assert(clay.mapped);
+  assert.equal(mapTags({ class: "stadium", subtype: "entertainment", level: 3 }).leisure, "stadium");
+  assert.deepEqual([mapTags({ subtype: "entertainment", level: 3 }).layer, mapTags({ subtype: "entertainment" }).leisure], ["3", undefined]);
+});
+
+test("a monument has arched openings and no awnings, and a building that is all roof has no walls", () => {
+  const ring = [[-30, -20], [30, -20], [30, 20], [-30, 20]];
+  const poi = (x, tags) => ({ kind: "poi", x, y: 0, name: "", sure: .9, tags });
+  const shops = [poi(-10, { shop: "yes" }), poi(10, { amenity: "restaurant" })], marks = [poi(-5, { office: "historic_site" }), poi(5, { office: "monument" })];
+  const ruin = points => ({ id: "ruin", tags: { building: "public", height: "20" }, radius: 45, target: [[ring]], points,
+    roads: [{ kind: "residential", width: 6, line: [[-60, -32], [60, -32]] }], parts: [{ id: "", tags: { building: "yes", height: "20" }, rings: [ring] }, { id: "", tags: { building: "yes", height: "12" }, rings: [[[-30, -20], [0, -20], [0, 20], [-30, 20]]] }] });
+  assert(landmark(ruin([...shops, ...marks])));
+  assert(!landmark(ruin([...shops, marks[0]])), "one entry is not enough");
+  assert(!landmark(ruin([...shops, ...marks, poi(0, { shop: "yes" })])), "nor are fewer entries than shops");
+  assert(!landmark(ruin([...shops, ...marks.map(mark => ({ ...mark, x: 200 }))])), "nor entries next door");
+  const plain = shaped(ruin(shops)), famed = shaped(ruin([...shops, ...marks]));
+  assert(kinds(plain, "awning").length > 0 && kinds(famed, "awning").length === 0);
+  assert(kinds(famed, "frame").length > 0, "it keeps its openings");
+  // a glass pyramid: the roof is as high as the building
+  const pyramid = { building: "public", height: "21", "roof:shape": "pyramidal", "roof:height": "21", "roof:material": "glass" };
+  assert(allRoof(pyramid) && !allRoof({ ...pyramid, "roof:height": "6" }) && !allRoof({ ...pyramid, "roof:shape": "flat" }));
+  const made = shaped({ id: "pyramid", tags: pyramid, radius: 33, target: [[[[-17, -17], [17, -17], [17, 17], [-17, 17]]]] }), roof = kinds(made, "roof");
+  assert.equal(roof[0].color, "#a5cfdc");
+  const low = Math.min(...Array.from({ length: roof[0].pos.length / 3 }, (_, i) => roof[0].pos[i * 3 + 1]));
+  assert(topOf(roof) > .6 && low < .1, `the roof goes from ${low.toFixed(2)} to ${topOf(roof).toFixed(2)}: it starts at the ground`);
+  assert.equal(kinds(made, "frame").length + kinds(made, "door").length, 0);
 });
