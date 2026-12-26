@@ -141,7 +141,7 @@ export function clean(c) {
     })),
     balcony: obj(c.balcony, (b) => ({ floor: num(b.floor, 2, 40), at: num(b.at, 0, 1), width: num(b.width, 0.1, 1), color: hex(b.color) })),
     awnings: obj(c.awnings, (a) => ({ color: hex(a.color), striped: a.striped === true || undefined, all: a.all === true || undefined })),
-    sign: c.sign === false ? false : obj(c.sign, (s) => ({ text: typeof s.text === 'string' ? s.text.trim().slice(0, 40) || undefined : undefined, color: hex(s.color) })),
+    sign: c.sign === false ? false : obj(c.sign, (s) => ({ text: typeof s.text === 'string' ? s.text.trim().slice(0, 40) || undefined : undefined, color: hex(s.color), logo: s.logo === false ? false : undefined })),
     chimneys: arr(c.chimneys, 3, (k) => ({ at: num(k.at, 0, 1), color: hex(k.color) })),
     steps: num(c.steps, 0, 9),
     garden: Array.isArray(c.garden) ? c.garden.filter((g) => GARDEN.includes(g)) : undefined,

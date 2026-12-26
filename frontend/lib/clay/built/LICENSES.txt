@@ -325,3 +325,14 @@ INCLUDING ANY GENERAL, SPECIAL, INDIRECT, INCIDENTAL, OR CONSEQUENTIAL
 DAMAGES, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING
 FROM, OUT OF THE USE OR INABILITY TO USE THE FONT SOFTWARE OR FROM
 OTHER DEALINGS IN THE FONT SOFTWARE.
+
+------------------------------------------------------------------------
+
+Outlines of company logos, from theSVG, brands-logo, @xsolla/xui-logos-brand and custom-brand-icons (MIT, the same text as above)
+
+Copyright (c) 2025 thesvg.org
+Copyright (c) 2026 Leonel Ngoya (ln-dev7)
+Copyright (c) Xsolla
+Copyright (c) Emanuele (elax46)
+
+The license covers the drawings. Each logo is a trademark of its owner, who does not endorse this project.

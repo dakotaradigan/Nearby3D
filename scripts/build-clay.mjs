@@ -15,6 +15,16 @@ import opentype from "opentype.js";
 const root = fileURLToPath(new URL("../", import.meta.url));
 const nodeModules = `${root}node_modules/`;
 const FONT = "@fontsource/bagel-fat-one";
+// The outlines in maker/logos.js come from these collections. Their license covers the drawings. The logos themselves are trademarks of their owners.
+const LOGOS = `Outlines of company logos, from theSVG, brands-logo, @xsolla/xui-logos-brand and custom-brand-icons (MIT, the same text as above)
+
+Copyright (c) 2025 thesvg.org
+Copyright (c) 2026 Leonel Ngoya (ln-dev7)
+Copyright (c) Xsolla
+Copyright (c) Emanuele (elax46)
+
+The license covers the drawings. Each logo is a trademark of its owner, who does not endorse this project.
+`;
 // Every library that ends up inside the built files.
 const INCLUDED = ["meshoptimizer", "polyclip-ts", "bignumber.js", "splaytree-ts", "pmtiles", "fflate", "@mapbox/vector-tile", "@mapbox/point-geometry", "pbf"];
 
@@ -72,7 +82,7 @@ export async function buildClay() {
   return {
     "maker.js": note + maker.code,
     "worker.js": `${note}export default ${JSON.stringify(worker.code)};\n`,
-    "LICENSES.txt": `The built clay maker includes these libraries and one font.\n\n${[...INCLUDED.filter(name => used.has(name)), FONT].map(license).join(`\n${"-".repeat(72)}\n\n`)}`,
+    "LICENSES.txt": `The built clay maker includes these libraries and one font.\n\n${[...[...INCLUDED.filter(name => used.has(name)), FONT].map(license), LOGOS].join(`\n${"-".repeat(72)}\n\n`)}`,
   };
 }
 
