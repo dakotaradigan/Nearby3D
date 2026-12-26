@@ -201,7 +201,7 @@ test("the name stands on the clay building, and a person can change it or take i
     const clay = await moldClay({ place, look }), { scene } = await new GLTFLoader().parseAsync(await clay.toGLB(), "");
     let top = 0;
     scene.traverse(node => { if (node.isMesh) { node.geometry.computeBoundingBox(); top = node.geometry.boundingBox.max.y; } });
-    return { top, names: clay.facts.fromMap.find(fact => /names? on the building/.test(fact)) };
+    return { top, names: clay.facts.fromMap.find(fact => /names? on the building/.test(fact)), none: clay.facts.fromMap.find(fact => /no sign|No name sign/.test(fact)) };
   };
   const [plain, bare, own, foreign] = await Promise.all([made(), made({ sign: false }), made({ sign: { text: "Joe's" } }), made(undefined, { ...store, boards: [{ text: "書店", sign: "books", main: true }] })]);
   assert.equal(plain.names, "The names on the building: QFC, Starbucks");
@@ -210,7 +210,14 @@ test("the name stands on the clay building, and a person can change it or take i
   assert.equal(own.names, "The names on the building: Joe's, Starbucks");
   assert.equal(foreign.names, undefined, "no sign is better than an empty one");
   assert.equal(foreign.top, bare.top);
-  assert.equal((await made(undefined, { ...store, tags: { building: "house" } })).names, undefined);
+  // a sign that is not there is never a riddle
+  assert.equal(foreign.none, "A name that got no sign: 書店");
+  assert.deepEqual([plain.none, bare.none], [undefined, undefined], "nothing to say when the signs hang, or when a person took them down");
+  const unsure = { ...store, boards: [], shops: [{ name: "Corner Cafe", sign: "coffee", kind: "Cafe" }] };
+  assert.equal((await made(undefined, unsure)).none, "No name sign. The map does not say clearly whose building this is");
+  assert.equal((await made(undefined, { ...unsure, shops: [{ name: "Saint Mary", sign: "church", kind: "Church" }] })).none, undefined);
+  const home = await made(undefined, { ...store, tags: { building: "house" } });
+  assert.deepEqual([home.names, home.none], [undefined, undefined], "a home has no sign, and no word about it");
   // a long, low row of shops whose front goes in and out, with a line of trees along the street
   const row = lot({ building: "commercial", height: "6" }, 90, 18, {
     target: [[[[-45, -9], [-22, -9], [-22, -4], [-4, -4], [-4, -9], [12, -9], [12, -5], [30, -5], [30, -9], [45, -9], [45, 9], [-45, 9]]]],

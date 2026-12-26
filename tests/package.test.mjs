@@ -13,6 +13,11 @@ test("package imports without a browser, and every export is a published file", 
   }
 });
 
+test("the clay package tells its version, the same one as the package file", async () => {
+  const { VERSION } = await import("nearby3d/clay");
+  assert.equal(VERSION, JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8")).version);
+});
+
 test("a viewer without a model explains what to pass, and draws nothing", async () => {
   const { container, existing } = host();
   await assert.rejects(createNearby3D({ container }), /needs a model.*createClayPlace/);

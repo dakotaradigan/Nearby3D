@@ -4,6 +4,9 @@ export { createClayMap, findTowns } from './map.js';
 export { findPlaces } from './search.js';
 export { SIGNS } from './signs.js';
 
+/** The version of this package. Show it where a person can see it, so a bug report tells which code ran. */
+export const VERSION = '0.9.3';
+
 /** Turn what a developer passes in into an order for the maker. */
 function order({ place, latitude, longitude, accuracy, heading, building, name, look, paper, base, tiles }) {
   if (!place && latitude === undefined)

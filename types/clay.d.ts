@@ -81,6 +81,8 @@ export interface NearbyShop {
 
 /** For each `sign`: its color as `#rrggbb`, and the lines of its icon as an SVG path on a 24 by 24 grid. */
 export const SIGNS: Readonly<Record<string, readonly [color: string, path: string]>>;
+/** The version of the package, such as "0.9.3". Show it where a person can see it: then a picture of the page tells which code ran. */
+export const VERSION: string;
 
 export interface ClayPlace {
   /** The words on the base. */
