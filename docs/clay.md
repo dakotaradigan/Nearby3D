@@ -145,6 +145,8 @@ const glb = await clay.toGLB();
 clay.dispose();                           // when your component unmounts
 ```
 
+`VERSION` is the version of the package. Show it somewhere on your page. A browser can bring an old page back from its cache, and then a picture of the page tells you which code ran.
+
 If `show()` fails, the last place stays. If a newer `show()` starts first, the older one rejects with an `AbortError`.
 
 Make one clay view for each container, and use `show()` for the next place. The promise of `createClayPlace` waits for the first place. If a person can pick another place before that, pass a `signal` and abort the first call. Two views in one container lie below each other, and people see only the first.
@@ -226,7 +228,7 @@ await clay.show({
 
 ## What is real and what is guessed
 
-Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, garages, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. The names on the signs come from the map; how the signs look is a guess. Stadiums and other free-form buildings are the weakest.
+Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, garages, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. The names on the signs come from the map; how the signs look is a guess. When a name gets no sign, `facts.fromMap` says so: "A name that got no sign: …" when no wall is free or the clay letters lack the script, and "No name sign. …" when the map does not say clearly whose building it is. Stadiums and other free-form buildings are the weakest.
 
 ## Map data
 

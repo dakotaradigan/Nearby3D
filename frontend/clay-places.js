@@ -1,5 +1,5 @@
 /* The example app's home page: a clay map of the world, and the building that you pick on it. It uses only the package's public functions. */
-import { createClayMap, createClayPlace, findPlaces, findTowns, SIGNS } from "./lib/clay/index.js";
+import { createClayMap, createClayPlace, findPlaces, findTowns, SIGNS, VERSION } from "./lib/clay/index.js";
 import { annankatu24, dicksDriveIn, helsinginPystygrilli, helsinkiCathedral, pikePlaceMarket, smithTower, spaceNeedle } from "./lib/clay/places.js";
 import { drawFront, FRONTS, FRONT_PARTS } from "./clay-fronts.js";
 import { createLocationTracker, isLocationSupported } from "./lib/location.js";
@@ -73,11 +73,12 @@ function stop({ message }) {
   $("foot").hidden = false;
   document.body.className = "stopped";
 }
-$("reload").onclick = () => {
+/** Before the page loads again: keep what the person asked for last, so the same place comes back. */
+function keep() {
   const [options, about] = asked, look = shown?.own === about.own && shown.look;
   try { sessionStorage.setItem("clay-again", JSON.stringify([look && Object.keys(look).length ? { ...options, look } : options, about])); } catch { /* no storage: the page starts with the first place */ }
-  window.location.reload();
-};
+}
+$("reload").onclick = () => { keep(); window.location.reload(); };
 function label() {
   const { current } = view, guessed = current.facts.guessed.some(fact => /colors/i.test(fact));
   const from = !current.mapped ? `The map gave the shape and the place. ${shown.look.wall?.color ? "You gave the colors. The windows" : "The colors, windows"} and doors are a guess that you can fix.`
@@ -239,7 +240,7 @@ $("town").onkeydown = event => {
 };
 
 $("mine").onclick = openMap;
-$("back").onclick = () => { closeMap(); $("mine").focus(); };
+$("back").onclick = () => { closeMap(); $("mine").focus(); renew(); };
 $("again").onclick = reset;
 $("in").onclick = () => map?.zoom(2);
 $("out").onclick = () => map?.zoom(1 / 2);
@@ -250,6 +251,7 @@ $("take").onclick = () => {
   reset();
   // an address is only the title here: the maker puts no more than the number on the base of a home
   show({ ...position, building: chosen.id, name: shop?.name || chosen.name || undefined }, { own: chosen.id, title: nameOf(chosen, shop) });
+  renew(); // a newer page molds it instead, if there is one
 };
 
 // ---------- fix the look ----------
@@ -453,7 +455,7 @@ $("wrong").onclick = () => {
   $("fixh").focus();
   layout();
 };
-$("done").onclick = () => { $("fixer").hidden = true; $("foot").hidden = false; layout(); $("wrong").focus(); };
+$("done").onclick = () => { $("fixer").hidden = true; $("foot").hidden = false; layout(); $("wrong").focus(); renew(); };
 $("words").onchange = () => { shown.words = $("words").value.trim(); rework(); };
 
 // ---------- keep it ----------
@@ -489,18 +491,36 @@ $("close").onclick = () => $("facts").close();
 $("facts").onclick = event => { if (event.target === $("facts")) $("facts").close(); };
 
 // ---------- a newer version ----------
-// The site names the folder of its version in <base>. A page from the browser's cache, or one that stayed open for days, may be older than the site.
-const version = document.querySelector("base")?.getAttribute("href"), busy = () => shown?.own || asked?.[1].own || !$("find").hidden;
+// The site names the folder of its version in <base>. A page from the browser's cache, or one that stayed open for days, may be older than the site:
+// a phone brings a tab back from its cache without asking the site, and the old folder is still there, so the old page works and nobody notices.
+const version = document.querySelector("base")?.getAttribute("href"), build = version?.replace(/\W/g, "");
+for (const node of document.querySelectorAll(".version")) node.textContent = `v${VERSION}`; // small, on every screen: a picture of the page tells which code ran
+$("built").textContent = `Version ${VERSION}${build ? `, site build ${build}` : ""}.`;
+/** In the middle of a search or a change, a person keeps the page that they have. */
+const settled = () => $("find").hidden && $("fixer").hidden;
+let newer = null;
 async function renew() {
-  if (!version || busy()) return; // never take away what a person is making
+  if (!version) return;
   try {
-    const page = await (await fetch(window.location.href.split("#")[0], { cache: "no-cache" })).text(), newest = page.match(/<base href="([^"]+)"/)?.[1];
-    if (!newest || newest === version || busy() || sessionStorage.getItem("clay-version") === newest) return;
-    sessionStorage.setItem("clay-version", newest); // once is enough
-    window.location.reload();
+    if (!newer) {
+      const page = await (await fetch(window.location.href.split("#")[0], { cache: "no-cache" })).text(), newest = page.match(/<base href="([^"]+)"/)?.[1];
+      if (!newest || newest === version) return;
+      // if the answer was the old page again, wait ten minutes: some hosts hand out a page that long after it changed
+      const [tried, when] = (sessionStorage.getItem("clay-version") || "").split(" ");
+      if (tried === newest && Date.now() - when < 6e5) return;
+      newer = newest;
+    }
+    if (!settled()) return; // Back, Done and "Yes, make it in clay" ask again
+    sessionStorage.setItem("clay-version", `${newer} ${Date.now()}`);
+    if (asked) keep(); // the same place comes back, molded by the newer page
+    // a new address, so that no cache can answer with the old page
+    const next = new URL(window.location.href);
+    next.searchParams.set("v", newer.replace(/\W/g, ""));
+    window.location.replace(next.href);
   } catch { /* offline, or no storage: this version works too */ }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) renew(); });
+addEventListener("pageshow", event => { if (event.persisted) renew(); });
 
 let again = null; // the place that "Load the page again" brings back
 try { again = JSON.parse(sessionStorage.getItem("clay-again")); sessionStorage.removeItem("clay-again"); } catch { /* no storage */ }

@@ -2076,7 +2076,11 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       real.push(`${hung.length > 1 ? 'The names' : 'The name'} on the building: ${hung.map((b) => b.text).join(', ')}`);
       guess.push(hung.length > 1 ? 'How the signs look' : 'How the sign looks');
     }
-  }
+    // a sign that is not there must not be a riddle: no free wall, or letters that the font does not have
+    const lost = names.filter((b) => !hung.some((h) => h.text === b.text)).map((b) => b.text);
+    if (lost.length) real.push(`${lost.length > 1 ? 'Names' : 'A name'} that got no sign: ${lost.join(', ')}`);
+  } else if (wish !== false && look?.type !== 'house' && place.shops?.some((s) => !/church|mosque|temple|school/.test(s.sign)))
+    real.push('No name sign. The map does not say clearly whose building this is');
   // people first see the clay from +z and from above: a tree close in front of a sign hides the name
   const screens = (x, z) => hung.some(({ x: bx, y, z: bz, w, N }) => {
       const far = z - bz + ((x - bx) * N[0]) / Math.max(N[1], 0.3);

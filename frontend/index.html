@@ -21,7 +21,7 @@
     <div class="row" id="after"><button class="pill" id="wrong" type="button">Make it match</button><button class="pill" id="picture" type="button">Share a picture</button></div>
     <button class="pill main" id="mine" type="button">Make my building</button>
     <button class="pill main" id="reload" type="button">Load the page again</button>
-    <small><button id="real" type="button">What is real?</button> <span id="credit"></span></small>
+    <small><button id="real" type="button">What is real?</button> <span id="credit"></span> <span class="version"></span></small>
   </footer>
   <footer id="fixer" hidden><section class="sheet" id="fix" aria-labelledby="fixh">
     <div class="top"><h2 id="fixh" tabindex="-1">Make it match</h2><button class="pill" id="done" type="button">Done</button></div>
@@ -45,11 +45,12 @@
     <section class="sheet" id="card" aria-labelledby="is" hidden><h2 id="is" tabindex="-1">Is it this one?</h2><div id="who" role="group" aria-label="The closest buildings"></div>
       <div id="inside"><p id="insideline"></p><div class="slide" id="tags" role="group" aria-label="In this building"></div></div>
       <button class="pill main" id="take" type="button">Yes, make it in clay</button><button class="pill" id="again" type="button">Pick another spot</button></section>
-    <small>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, <a href="https://www.geonames.org/">GeoNames</a></small>
+    <small>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, <a href="https://www.geonames.org/">GeoNames</a> <span class="version"></span></small>
   </footer>
 </section>
 <dialog id="facts" aria-labelledby="facth"><div>
   <h2 id="facth" tabindex="-1">What is real?</h2>
+  <p id="built"></p>
   <div class="cols" id="lists"></div>
   <p>Your position and your photo stay on your device. The page downloads pieces of an open map that each cover 1 to 5 km, so the map host can tell the rough area. When you tap “Look up”, the words that you typed, and the rough area of the map if you are zoomed in, go to <a href="https://photon.komoot.io">Photon</a>, a free search service.</p>
   <div class="row"><button class="pill main" id="close" type="button">Close</button><button class="pill" id="model" type="button">Save the 3D model</button></div>

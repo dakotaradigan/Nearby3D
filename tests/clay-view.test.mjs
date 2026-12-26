@@ -1,6 +1,7 @@
 // The clay on a page, without a browser: a small stand-in for the page and its 3D graphics.
 import test, { after } from "node:test";
 import assert from "node:assert/strict";
+import fs from "node:fs";
 import { createClayPlace } from "nearby3d/clay";
 import * as places from "nearby3d/places";
 
@@ -40,6 +41,7 @@ class Node extends EventTarget {
   insertBefore(node, next) { const at = next ? this.children.indexOf(next) : this.children.length; this.children.splice(at, 0, node); if (node instanceof Node) node.parent = this; }
   get firstChild() { return this.children[0]; }
   click() { return this.onclick?.(); }
+  focus() {}
   querySelector() { return null; }
   querySelectorAll() { return []; }
   remove() { if (this.parent) this.parent.children.splice(this.parent.children.indexOf(this), 1); this.parent = null; }
@@ -48,7 +50,11 @@ class Node extends EventTarget {
 }
 const page = Object.assign(new EventTarget(), { hidden: false, baseURI: "http://127.0.0.1/", createElement: tag => new Node(tag), createElementNS: (_, tag) => new Node(tag) });
 const nodes = new Map(), store = new Map(), byId = id => nodes.get(id) ?? nodes.set(id, new Node(id)).get(id);
-Object.assign(page, { body: new Node("body"), getElementById: byId, querySelector: selector => selector[0] === "#" ? byId(selector.slice(1)) : null });
+// the site puts the folder of its version in <base>. `site` is the page that the site would give now
+const base = { getAttribute: () => "./first/" }, site = { folder: "first", asked: 0 };
+Object.assign(page, { body: new Node("body"), getElementById: byId, querySelector: selector => selector[0] === "#" ? byId(selector.slice(1)) : selector === "base" ? base : null,
+  querySelectorAll: selector => selector === ".version" ? [byId("version")] : [] });
+put("fetch", async () => { site.asked++; return { text: async () => `<head>\n  <base href="./${site.folder}/">` }; });
 put("window", globalThis);
 put("addEventListener", () => {});
 put("sessionStorage", { getItem: key => store.get(key) ?? null, setItem: (key, value) => store.set(key, value), removeItem: key => store.delete(key) });
@@ -159,10 +165,11 @@ test("a place that is stopped before it is ready leaves nothing on the page", as
   assert.equal(host.children.length, 0);
 });
 
+const went = []; // where the home page sent the browser
 test("the home page never shows one place under the name of another", async t => {
   t.mock.method(console, "error", () => {});
   let loads = 0;
-  put("location", { href: "http://127.0.0.1/", reload() { loads++; } });
+  put("location", { href: "http://127.0.0.1/", reload() { loads++; }, replace(address) { went.push(address); } });
   byId("find").hidden = byId("fixer").hidden = true;
   await import("../frontend/clay-places.js");
   const pick = key => byId("picks").children.find(node => node.dataset.key === key).onclick();
@@ -182,4 +189,26 @@ test("the home page never shows one place under the name of another", async t =>
   byId("reload").onclick();
   assert.equal(loads, 1);
   assert.equal(JSON.parse(store.get("clay-again"))[0].place.name, places.dicksDriveIn.name, "the same place comes back");
+});
+
+test("the home page tells its version, and goes to a newer page by itself when nobody is in the middle of something", async () => {
+  const { version } = JSON.parse(fs.readFileSync(new URL("../package.json", import.meta.url), "utf8"));
+  assert.equal(byId("version").textContent, `v${version}`, "small, on the page: a picture of it tells which code ran");
+  assert.equal(byId("built").textContent, `Version ${version}, site build first.`);
+  const back = async () => { page.dispatchEvent(new Event("visibilitychange")); await new Promise(done => setTimeout(done, 20)); };
+  const before = site.asked;
+  await back();
+  assert.equal(site.asked, before + 1, "it asks the site when a person comes back to the page");
+  assert.deepEqual(went, [], "the same version stays");
+
+  site.folder = "second";
+  store.delete("clay-again");
+  byId("find").hidden = false; // a person is on the map
+  await back();
+  assert.deepEqual(went, [], "a search is never cut off");
+  byId("back").onclick();
+  await new Promise(done => setTimeout(done, 20));
+  assert.deepEqual(went, ["http://127.0.0.1/?v=second"], "a new address, so no cache can answer with the old page");
+  assert.match(store.get("clay-version"), /^\.\/second\/ \d+$/);
+  assert.equal(JSON.parse(store.get("clay-again"))[0].place.name, places.dicksDriveIn.name, "the newer page molds the same place");
 });
