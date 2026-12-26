@@ -2144,7 +2144,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   const spotsT = [];
   // the names on the building. A person can change the big one, or take them all down
   const wish = (look || paint)?.sign,
-    names = wish === false || look?.type === 'house' ? [] : (place.boards || []).filter((b) => !(wish?.text && b.main)).map((b) => ({ ...b, at: b.at && T(b.at) }));
+    names = wish === false || look?.type === 'house' ? [] : (place.boards || []).filter((b) => !(wish?.text && b.main)).map((b) => ({ ...b, at: b.at && T(b.at), logo: wish?.logo === false || (wish?.color && b.main) ? undefined : b.logo }));
   if (wish?.text) names.unshift({ sign: place.boards?.find((b) => b.main)?.sign || 'shop', text: wish.text, main: true });
   let shopFront = null,
     hung = [];
@@ -2237,7 +2237,8 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     });
     if (hung.length) {
       real.push(`${hung.length > 1 ? 'The names' : 'The name'} on the building: ${hung.map((b) => b.text).join(', ')}`);
-      guess.push(hung.length > 1 ? 'How the signs look' : 'How the sign looks');
+      const drawn = hung.every((b) => b.logo) ? ['Where the signs hang', 'Where the sign hangs'] : ['How the signs look', 'How the sign looks'];
+      guess.push(drawn[hung.length > 1 ? 0 : 1]);
     }
     // a sign that is not there must not be a riddle: no free wall, or letters that the font does not have
     const lost = names.filter((b) => !hung.some((h) => h.text === b.text)).map((b) => b.text);

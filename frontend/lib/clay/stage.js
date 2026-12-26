@@ -256,7 +256,7 @@ export function makeMemento(info, { pos, nrm, id, idx, pieces: P }, light) {
     }
   }
   const SHEET = new Set(['ground', 'plaza', 'road', 'path', 'green', 'water', 'rail', 'rock', 'steps', 'pier', 'letter', 'awning', 'trim']);
-  const DROP = new Set(['roof', 'sign', 'awning', 'finial', 'person', 'car', 'tram', 'chimney']);
+  const DROP = new Set(['roof', 'sign', 'logo', 'awning', 'finial', 'person', 'car', 'tram', 'chimney']);
   P.forEach((p, i) => {
     const c = toLin(p[0]);
     tx.set(
