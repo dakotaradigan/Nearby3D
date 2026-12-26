@@ -11,10 +11,10 @@ import { addresses, locate, sameStreet } from "../frontend/lib/clay/maker/addres
 import { build } from "../frontend/lib/clay/maker/build.js";
 import { allRoof, arena, landmark } from "../frontend/lib/clay/maker/forms.js";
 import { clean, fromMap } from "../frontend/lib/clay/maker/look.js";
-import { mapTags } from "../frontend/lib/clay/maker/place.js";
+import { closest, gather, mapTags } from "../frontend/lib/clay/maker/place.js";
 import { LOGOS, logoOf } from "../frontend/lib/clay/maker/logos.js";
 import { boards, inside, known, shop, signs } from "../frontend/lib/clay/maker/shops.js";
-import { decodePlaces } from "../frontend/lib/clay/maker/tiles.js";
+import { decodePlaces, toLatLon } from "../frontend/lib/clay/maker/tiles.js";
 import { readAddress } from "../frontend/lib/clay/search.js";
 import { drawFront, FRONTS, FRONT_PARTS } from "../frontend/clay-fronts.js";
 import { mold } from "../frontend/lib/clay/built/maker.js";
@@ -518,4 +518,50 @@ test("a monument has arched openings and no awnings, and a building that is all 
   const low = Math.min(...Array.from({ length: roof[0].pos.length / 3 }, (_, i) => roof[0].pos[i * 3 + 1]));
   assert(topOf(roof) > .6 && low < .1, `the roof goes from ${low.toFixed(2)} to ${topOf(roof).toFixed(2)}: it starts at the ground`);
   assert.equal(kinds(made, "frame").length + kinds(made, "door").length, 0);
+});
+
+test("a stadium owns its field, its stands and the roof over its seats", async () => {
+  // one tile west of 0°, 0°: a unit is about 0.6 m. The person stands on the field, which is a hole in the outline
+  const box = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+  const shape = (id, props, ...rings) => ({ type: 3, props: { id, ...props }, geom: rings });
+  const buildings = { extent: 4096, features: [
+    shape("ground", { class: "stadium", subtype: "entertainment", height: 21 }, box(3600, 100, 4000, 500), box(3700, 200, 3900, 400).reverse()),
+    shape("stand", { height: 18, roof_shape: "skillion", roof_height: 15, roof_direction: 180 }, box(3710, 210, 3890, 250)),
+    shape("hut", {}, box(3720, 380, 3730, 390)),
+    shape("cover", { class: "roof", height: 30 }, box(3960, 150, 4040, 450)),
+    shape("shop", { height: 6 }, box(3300, 100, 3400, 200)),
+  ] };
+  const places = { extent: 4096, features: [{ type: 1, props: onMap("The Ballpark", "stadium_arena"), geom: [[[3790, 310]]] }] };
+  const source = { layer: async (theme, x, y, name) => (x !== 8191 || y !== 8192 ? null : name === "building" ? buildings : name === "place" ? places : null) };
+  const [lat, lon] = toLatLon((8191 + 3800 / 4096) / 16384, (8192 + 300 / 4096) / 16384);
+  const { list } = await closest(source, lat, lon, { accuracy: 0, reach: 200 });
+  assert.deepEqual(list.map(({ id }) => id), ["ground", "shop"], "the stands and the roof are not buildings of their own");
+  assert.equal(list[0].distance, 0, "a person on the field is in the stadium");
+  assert.deepEqual(list[0].stands.map(({ id }) => id).sort(), ["cover", "hut", "stand"]);
+  assert.deepEqual((await inside(source, lat, lon, 200, list)).get("ground").map(({ name }) => name), ["The Ballpark"], "a place on the field belongs to the stadium");
+  const place = await gather(source, lat, lon, list[0]);
+  assert.deepEqual(place.parts.map(({ id, tags }) => [id, tags.building]), [["stand", "grandstand"], ["cover", "roof"]], "a hut with no height is left out");
+  assert(!place.buildings.some(({ id }) => id !== "shop"));
+});
+
+test("a stadium with mapped stands gets rows of seats where the map has them", () => {
+  const stand = (x0, y0, x1, y1, falls) => ({ id: "", tags: { building: "grandstand", height: "20", "roof:shape": "skillion", "roof:height": "17", "roof:direction": String(falls) },
+    rings: [[[x0, y0], [x1, y0], [x1, y1], [x0, y1]]] });
+  const stands = [stand(-65, -48, 65, -22, 0), stand(-65, 22, 65, 48, 180), stand(-68, -22, -40, 22, 90), stand(40, -22, 68, 22, 270)];
+  const ground = { id: "park", tags: { building: "public", leisure: "stadium", height: "21" }, radius: 150, target: [[oval(130, 110), oval(70, 50)]] };
+  const made = shaped({ ...ground, parts: stands }), slopes = kinds(made, "roof");
+  assert.equal(kinds(made, "seats").length, 0, "no ring of seats that the map does not have");
+  assert.equal(slopes.length, 4);
+  assert.equal(new Set(slopes.map(({ color }) => color)).size, 1, "all the seats have one color");
+  assert.equal(kinds(made, "field").length, 2);
+  assert.equal(kinds(made, "frame").length, 0);
+  assert(made.real.includes("4 stands of seats, each with its slope") && made.guess.includes("The field, and the color of the seats"));
+  // too few stands to be the seats of the stadium: the bowl is made as before
+  assert.equal(kinds(shaped({ ...ground, parts: stands.slice(0, 2) }), "seats").length, 1);
+  // a roof over the seats has air under it
+  const bottom = piece => Math.min(...Array.from({ length: piece.pos.length / 3 }, (_, i) => piece.pos[i * 3 + 1]));
+  const covered = shaped({ ...ground, parts: [...stands, { id: "", tags: { building: "roof", height: "50" }, rings: [[[40, -60], [110, -60], [110, 60], [40, 60]]] }] });
+  const walls = kinds(covered, "wall"), cover = walls.sort((a, b) => bottom(b) - bottom(a))[0];
+  assert.equal(walls.length, 6);
+  assert(bottom(cover) > topOf(kinds(covered, "roof")), "the roof floats over the highest row of seats");
 });

@@ -5,7 +5,7 @@ export { findPlaces } from './search.js';
 export { SIGNS } from './signs.js';
 
 /** The version of this package. Show it where a person can see it, so a bug report tells which code ran. */
-export const VERSION = '0.11.0';
+export const VERSION = '0.12.0';
 
 /** Turn what a developer passes in into an order for the maker. */
 function order({ place, latitude, longitude, accuracy, heading, building, name, look, paper, base, tiles }) {

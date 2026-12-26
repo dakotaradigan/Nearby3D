@@ -82,9 +82,10 @@ const tidy = (r, tol = 0.35) => {
  */
 export async function closest(source, lat, lon, { accuracy = 10, reach = 120, heading = null } = {}) {
   const l = await around(source, lat, lon, reach, { buildings: ['building'] });
-  const list = whole(l.building || [])
+  const list = grounds(whole(l.building || []))
     .map((b) => {
-      const inside = b.polys.some((p) => inPoly(p, 0, 0)),
+      // the field of a stadium is a hole in its outline, and a person on the field is in the stadium
+      const inside = (b.yard || b.polys).some((p) => inPoly(p, 0, 0)),
         d = inside ? 0 : Math.min(...b.polys.map((p) => edgeDist(p, 0, 0)));
       const c = middle(b.polys),
         size = b.polys.reduce((s, p) => s + Math.abs(ringArea(p[0])), 0);
@@ -102,10 +103,46 @@ export async function closest(source, lat, lon, { accuracy = 10, reach = 120, he
         score: d + (inside ? 0 : size < 25 ? 15 : size < 65 ? 6 : 0) + (heading != null && !inside ? off * 0.25 : 0),
         polys: b.polys,
         props: b.props,
+        ...(b.yard && { yard: b.yard, stands: b.stands }),
       };
     })
     .sort((a, b) => a.score - b.score);
   return { list, sure: list.length > 0 && (list.length < 2 || list[1].score - list[0].score > accuracy * 0.6) };
+}
+/**
+ * A stadium owns its field and what the map draws on its ground. Often every stand is a building of its own, and so is a roof over the seats.
+ * Those buildings leave the list, and the stadium keeps them as `stands`. Its `yard` is the outline with the field filled in.
+ */
+function grounds(list) {
+  const fields = list.filter((b) => b.props.class === 'stadium');
+  if (!fields.length) return list;
+  const size = (b) => b.polys.reduce((s, p) => s + Math.abs(ringArea(p[0])), 0);
+  for (const f of fields) Object.assign(f, { yard: f.polys.map((p) => [p[0]]), stands: [], ground: size(f) });
+  return list.filter((b) => {
+    if (b.yard) return true;
+    const mine = size(b),
+      home = fields.find((f) => mine < 0.6 * f.ground && within(b.polys, f.yard) >= (STAND.test(b.props.class || '') || b.props.has_parts ? 0.1 : 0.6));
+    home?.stands.push(b);
+    return !home;
+  });
+}
+const STAND = /^(roof|grandstand)$/;
+/** How much of a shape lies inside another one, from 0 to 1. */
+function within(polys, yard, n = 14) {
+  const xs = polys.flatMap((p) => p[0].map((q) => q[0])),
+    ys = polys.flatMap((p) => p[0].map((q) => q[1])),
+    [x0, x1, y0, y1] = [Math.min(...xs), Math.max(...xs), Math.min(...ys), Math.max(...ys)];
+  let all = 0,
+    held = 0;
+  for (let i = 0.5; i < n; i++)
+    for (let j = 0.5; j < n; j++) {
+      const x = x0 + ((x1 - x0) * i) / n,
+        y = y0 + ((y1 - y0) * j) / n;
+      if (!polys.some((p) => inPoly(p, x, y))) continue;
+      all++;
+      if (yard.some((p) => inPoly(p, x, y))) held++;
+    }
+  return all ? held / all : 0;
 }
 function middle(polys) {
   let x = 0,
@@ -128,8 +165,8 @@ function middle(polys) {
 export function homeOf([x, y], buildings, reach) {
   let home = null;
   for (const building of buildings) {
-    const { polys } = building,
-      distance = polys.some((p) => inPoly(p, x, y)) ? 0 : Math.min(...polys.map((p) => edgeDist(p, x, y)));
+    const { polys, yard = polys } = building,
+      distance = yard.some((p) => inPoly(p, x, y)) ? 0 : Math.min(...polys.map((p) => edgeDist(p, x, y)));
     if (distance < (home ? home.distance : reach)) home = { building, distance };
     if (!distance) break;
   }
@@ -373,8 +410,10 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
     roads: [],
     points: [],
   };
+  // what a stadium keeps on its ground (see `grounds`) is part of it, not a neighbour
+  const kept = new Map((building.stands || []).map((s) => [s.id, s]));
   for (const b of whole(L.building || []))
-    if (b.id !== building.id)
+    if (b.id !== building.id && !kept.has(b.id))
       for (const p of b.polys) {
         const rs = rings(p);
         if (near(rs))
@@ -389,6 +428,19 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
   place.buildings = place.buildings.filter((b) => b.rings.length);
   for (const b of whole((L.building_part || []).filter((f) => f.props.building_id === building.id)))
     for (const p of b.polys) place.parts.push({ id: b.id, tags: mapTags(b.props), rings: rings(p) });
+  for (const s of kept.values()) {
+    // a stand is one slope of seats. A roof over the seats is its own parts, or else a slab with air under it
+    const pieces = whole((L.building_part || []).filter((f) => f.props.building_id === s.id));
+    for (const b of pieces.length ? pieces : [s]) {
+      const tags = mapTags(b.props);
+      if (!pieces.length) {
+        if (tags['roof:shape'] === 'skillion' && parseFloat(tags['roof:height']) > 0) tags.building = 'grandstand';
+        else if (s.props.class === 'roof') tags.building = 'roof';
+        else if (!(parseFloat(tags.height) > 0)) continue; // a hut with no height
+      }
+      for (const p of b.polys) place.parts.push({ id: b.id, tags, rings: rings(p) });
+    }
+  }
   const area = (kind, f) => {
     for (const p of polygons(f.geom)) {
       const rs = p.map((q) => clipDisc(q.map(sh), rad)).filter((q) => q.length > 2 && Math.abs(ringArea(q)) > 0.3);
