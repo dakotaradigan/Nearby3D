@@ -130,6 +130,8 @@ const SHELL = '#f6ecdb',
   GLASSY = '#a5cfdc',
   SEATS = ['#c95f4b', '#4f7fb0', '#e0a640', '#5f9a8c'],
   PITCH = ['#8fb857', '#7da64e'];
+// rows of seats: flat, with a short rise to the next row
+const stair = (t) => Math.floor(t) + clamp((t - Math.floor(t) - 0.7) / 0.3, 0, 1);
 
 const STOREY = { house: 2.9, apartments: 3.1, shop: 3.8, office: 3.7, church: 4.2, public: 4, industrial: 4.2 };
 /**
@@ -252,6 +254,20 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       ].sort((a, b) => shown(b) - shown(a))[0];
     }
   }
+  if (!crafted && !look && arena(place)) {
+    // a roof that stands at one side of a stadium goes to the back, so that you look into the bowl
+    const [x, y, a] = place.parts
+      .filter((p) => num(p.tags.min_height) > 10 || p.tags.building === 'roof')
+      .reduce(
+        (s, p) => {
+          const r = p.rings[0],
+            w = Math.abs(area(r));
+          return [s[0] + (r.reduce((t, q) => t + q[0], 0) / r.length) * w, s[1] + (r.reduce((t, q) => t + q[1], 0) / r.length) * w, s[2] + w];
+        },
+        [0, 0, 0],
+      );
+    if (a && hyp(x, y) / a > 0.15 * R) front = [-x / hyp(x, y), -y / hyp(x, y)];
+  }
   const
     yaw = Math.atan2(front[0], -front[1]) - (look?.seen === 'right' ? -aside : aside),
     cy = Math.cos(yaw),
@@ -261,6 +277,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     TR = (rs) => rs.map((r) => r.map(T));
 
   // ---------- helpers ----------
+  // one color for all the seats of a stadium
+  let seatColor;
+  const seats = () => (seatColor ||= rand.pick(SEATS));
   const add = (kind, g, color, o = {}) => {
     if (!g.idx.length) return;
     const p = g.pos,
@@ -345,6 +364,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       H: HM(p.tags),
       min: num(p.tags.min_height) ?? (num(p.tags['building:min_level']) || 0) * 3.2,
       noH: !sized(p.tags),
+      // on the ground of a stadium: a stand of seats, or a roof that has air under it
+      stand: p.tags.building === 'grandstand',
+      canopy: p.tags.building === 'roof',
     })),
   ];
   // the outline often carries the height of the very top. When its parts reach that top too, the outline itself is only as high as the lowest part on the ground
@@ -378,11 +400,21 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     if (shaped && P.length > 2 && vols[0].H == null) vols[0].H = Math.max(0.6, Math.min(...P.map((v) => v.H)));
   }
   // a stadium that the map draws as one outline: an open bowl
-  const bowl = !look && !shaped && arena(place);
+  const bowl = !look && !shaped && arena(place),
+    // where the map draws the stands one by one, they are the seats, and the outline is the wall around them
+    field = bowl ? mainRings.flatMap((p) => p.slice(1)).sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)))[0] : null,
+    seated = vols.filter((v) => v.stand && v.H),
+    drawn = !!field && seated.length > 2 && seated.reduce((s, v) => s + Math.abs(area(v.polys[0][0])), 0) > 0.25 * Math.abs(area(field));
+  if (!drawn) vols = vols.filter((v) => !v.stand);
+  for (const v of vols) {
+    if (v.stand) v.min = 0;
+    else if (v.canopy && v.H && !(v.min > 0)) v.min = v.H - Math.max(2.5, 0.07 * v.H);
+  }
+  if (!bowl) vols = vols.filter((v) => !v.canopy);
   if (bowl) {
     vols[0].H ??= clamp(0.16 * Math.sqrt(Math.abs(area(place.target[0][0]))), 12, 45);
     // the opening in its roof is not a hole in the ground
-    vols[0].polys = vols[0].polys.map((p) => [p[0]]);
+    if (!drawn) vols[0].polys = vols[0].polys.map((p) => [p[0]]);
   }
   const hts = vols.map((v) => v.H).filter(Boolean),
     hi_ = Math.round(Math.max(...hts)),
@@ -436,7 +468,10 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   vols = vols.filter((v) => !v.gone);
   if (plain) place = { ...place, boards: [], shops: [] };
   if (sails.length) guess.push('How high the curved roofs are. The map has their outlines, but no heights');
-  if (bowl) guess.push('The seats and the field. The map has only the outline of the stadium');
+  if (drawn) {
+    real.push(`${seated.length} stands of seats, each with its slope`);
+    guess.push('The field, and the color of the seats');
+  } else if (bowl) guess.push('The seats and the field. The map has only the outline of the stadium');
   if (place.parts.length)
     real.push(`${place.parts.length} building parts` + (vols.some((v) => v.tags['roof:shape']) ? `, with their roof shapes` : ''));
   // stretch squat places a little so they read as toys
@@ -445,7 +480,11 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   const slim = top / R,
     tall = !crafted ? 0 : place.hand === 'needle' ? (2.16 * top) / 184.4 : slim > 1.3 ? Math.min(2.1, 1.19 + (slim - 1.3) * 0.55) : 0;
   // a bowl stays low, so that you can look into it
-  const S = tall ? tall / top : bowl ? clamp((0.24 * R) / top, 0.7, 1.75) / R : clamp(hs * R, 1.05, 1.75) / R;
+  const S = tall
+    ? tall / top
+    : bowl
+      ? clamp((0.24 * R) / (drawn ? Math.max(vols[0].H, ...seated.map((v) => v.H)) : top), 0.7, 1.75) / R
+      : clamp(hs * R, 1.05, 1.75) / R;
   const ownWall = clayify(paint?.wall?.color),
     ownRoof = clayify(paint?.roof?.color),
     wallC =
@@ -509,7 +548,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
         return A > 0.02 && A / P > 0.028 && !(look?.type === 'house' && A < b.full * (b.ridge ? 0.4 : 0.62)) && !(z > (look ? 0.42 : 0.55));
       })
       // what the map draws inside a bowl is a stand or a roof of the stadium itself
-      .filter((b) => !(bowl && inside(vols[0].polys[0], ...b.polys[0].reduce((c, p) => [c[0] + p[0] / b.polys[0].length, c[1] + p[1] / b.polys[0].length], [0, 0]))));
+      .filter((b) => !(bowl && inside([mainRings[0][0]], ...b.polys[0].reduce((c, p) => [c[0] + p[0] / b.polys[0].length, c[1] + p[1] / b.polys[0].length], [0, 0]))));
 
   for (const v of vols) {
     const W = v.W;
@@ -651,7 +690,12 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
           low = Math.max(...at);
         v.in = low - Math.min(...at);
         v.steep = Math.cos(Math.atan(D / v.in));
-        v.prof = (x, z) => D * clamp((low - along(x, z)) / v.in, 0, 1);
+        // a stand of seats climbs in rows
+        const rows = v.stand ? clamp(Math.round(D / 0.036), 3, 8) : 0;
+        v.prof = (x, z) => {
+          const t = clamp((low - along(x, z)) / v.in, 0, 1);
+          return D * (rows ? stair(t * rows) / rows : t);
+        };
       }
     }
     {
@@ -667,7 +711,21 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       }
     }
     v.top = (x, z) => (f.at(x, z) < 0 ? v.y1 + (v.prof ? v.prof(x, z) : 0) : -1);
-    if (bowl && v.main) {
+    if (drawn && v.main) {
+      // the wall stays a ring. The field lies in its hole, mown in stripes across its long side
+      const hole = new Field([[field]], 0.007, 0.12, 0.006),
+        c = field.reduce((s, p) => [s[0] + p[0] / field.length, s[1] + p[1] / field.length], [0, 0]),
+        [xx, xz, zz] = field.reduce((s, p) => [s[0] + (p[0] - c[0]) ** 2, s[1] + (p[0] - c[0]) * (p[1] - c[1]), s[2] + (p[1] - c[1]) ** 2], [0, 0, 0]),
+        a = 0.5 * Math.atan2(2 * xz, xx - zz);
+      v.pitch = {
+        yF: G + 0.022,
+        box: hole.box,
+        at: (x, z) => hole.at(x, z) + 0.004,
+        stripe: clamp(-hole.min / 4.5, 0.035, 0.09),
+        along: (x, z) => (x - c[0]) * Math.cos(a) + (z - c[1]) * Math.sin(a),
+      };
+    }
+    if (bowl && v.main && !drawn) {
       // a rim, tiers of seats that step down from it, and the field in the middle
       const m = -f.min,
         rimW = Math.max(0.022, 0.09 * m),
@@ -678,16 +736,20 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
         c = ring.reduce((s, p) => [s[0] + p[0] / ring.length, s[1] + p[1] / ring.length], [0, 0]),
         [xx, xz, zz] = ring.reduce((s, p) => [s[0] + (p[0] - c[0]) ** 2, s[1] + (p[0] - c[0]) * (p[1] - c[1]), s[2] + (p[1] - c[1]) ** 2], [0, 0, 0]),
         a = 0.5 * Math.atan2(2 * xz, xx - zz),
-        stair = (t) => Math.floor(t) + clamp((t - Math.floor(t) - 0.7) / 0.3, 0, 1),
         seat = (x, z) => yF + ((v.y1 - 0.03 - yF) * stair(clamp((dF + f.at(x, z)) / (dF - rimW), 0, 1) * n)) / n;
       v.bowl = {
         rimW,
         dF,
         yF,
         seat,
+        top: (x, z) => (-f.at(x, z) < rimW ? v.y1 : seat(x, z)),
+      };
+      v.pitch = {
+        yF,
+        box: f.box,
+        at: (x, z) => dF - 0.004 + f.at(x, z),
         stripe: clamp((m - dF) / 4.5, 0.035, 0.09),
         along: (x, z) => (x - c[0]) * Math.cos(a) + (z - c[1]) * Math.sin(a),
-        top: (x, z) => (-f.at(x, z) < rimW ? v.y1 : seat(x, z)),
       };
       v.top = (x, z) => (f.at(x, z) < 0 ? v.bowl.top(x, z) : -1);
     }
@@ -1129,9 +1191,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   if (!look)
     vols.forEach((v, i) => {
       const t = v.tags,
-        w = (!v.tiny && ownWall) || clayify(t['building:colour']) || wallC,
+        w = (!v.tiny && ownWall) || clayify(t['building:colour']) || (v.canopy ? SHELL : wallC),
         glassy = !crafted && /glass/.test(t['roof:material'] || '') && !ownRoof && !t['roof:colour'] && v.roof !== 'flat',
-        rc = (!v.tiny && ownRoof) || clayify(t['roof:colour']) || (v.roof === 'flat' ? null : glassy ? GLASSY : roofC),
+        rc = (!v.tiny && ownRoof) || clayify(t['roof:colour']) || (v.roof === 'flat' ? null : v.stand ? seats() : glassy ? GLASSY : roofC),
         gold = /gold/.test(t['building:material'] || ''),
         st = { stage: 5, order: i };
       if (v.shell) {
@@ -1259,28 +1321,32 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
             solid(v),
             0.0095,
           ),
-          rand.pick(SEATS),
+          seats(),
           { ...st, stage: 6, order: i + 0.5 },
         );
+      }
+      if (v.pitch) {
+        const F = v.pitch,
+          [a, b, c, d] = F.box;
         PITCH.forEach((col, k) =>
           add(
             'field',
             mesh(
               (x, y, z) =>
                 smax(
-                  smax(B.dF - 0.004 + v.f.at(x, z), Math.abs(y - B.yF - 0.004) - 0.008, 0.004),
-                  (k ? 1 : -1) * Math.sin((Math.PI * B.along(x, z)) / B.stripe) * (B.stripe / Math.PI),
+                  smax(F.at(x, z), Math.abs(y - F.yF - 0.004) - 0.008, 0.004),
+                  (k ? 1 : -1) * Math.sin((Math.PI * F.along(x, z)) / F.stripe) * (F.stripe / Math.PI),
                   0.004,
                 ) +
                 lumps(x, y, z) * 0.4,
-              [a, B.yF - 0.02, b, c, B.yF + 0.03, d],
+              [a, F.yF - 0.02, b, c, F.yF + 0.03, d],
               0.0095,
             ),
             col,
             { ...st, stage: 7, order: i + 0.6 + k * 0.1 },
           ),
         );
-        return;
+        if (v.bowl) return;
       }
       if (v.roof === 'flat') {
         if (rc)
