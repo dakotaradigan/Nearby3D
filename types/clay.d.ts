@@ -116,7 +116,7 @@ export interface ClayState {
 
 /**
  * position: the latitude or longitude is not valid. no-building: the map shows no building there. map: the map did not answer.
- * place: the place data has no outline. webgl: the browser did not start 3D graphics. blocked: the page forbids WebAssembly.
+ * place: the place data has no outline. webgl: the browser did not start 3D graphics, or stopped them. blocked: the page forbids WebAssembly.
  * maker: the background worker stopped. search: the search service did not answer.
  */
 export type ClayErrorCode = "position" | "no-building" | "map" | "place" | "webgl" | "blocked" | "maker" | "search";

@@ -17,6 +17,7 @@ footer { position:absolute; inset:auto 0 0; padding:0 var(--gut) calc(14px + var
 footer > * { pointer-events:auto; }
 #hint { pointer-events:none; margin:0; font-weight:700; }
 #hint:not(.on), .molding :is(#after, #real, #credit) { visibility:hidden; } /* they keep their room, so the clay does not jump */
+body:not(.stopped) #reload, .stopped #foot > :not(#reload) { display:none; }
 #line { min-height:2.7em; }
 .row { display:flex; gap:10px; align-items:center; justify-content:center; flex-wrap:wrap; }
 .slide { display:flex; gap:10px; overflow-x:auto; max-width:100vw; margin:0 calc(-1 * var(--gut)); padding:8px var(--gut); scrollbar-width:none; touch-action:pan-x; }

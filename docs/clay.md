@@ -147,6 +147,10 @@ clay.dispose();                           // when your component unmounts
 
 If `show()` fails, the last place stays. If a newer `show()` starts first, the older one rejects with an `AbortError`.
 
+Make one clay view for each container, and use `show()` for the next place. The promise of `createClayPlace` waits for the first place. If a person can pick another place before that, pass a `signal` and abort the first call. Two views in one container lie below each other, and people see only the first.
+
+A browser can take the 3D graphics away from a page, most of all on a phone while another app is in front. The view then goes on with a new canvas and sculpts the same place again. If that does not work, `onState` gets the error `webgl`, and the old clay disappears.
+
 Keep `clay.current.place` to mold the same place again later. It is plain JSON of about 2 to 50 KB and needs no new map lookup.
 
 In React, mount it in an effect:
@@ -254,7 +258,7 @@ Errors have a `code` and a `message` that you can show to people.
 | `no-building` | The map shows no building within 120 m, or the `building` id is not near. |
 | `map` | The map did not answer. |
 | `place` | The `place` data has no building outline. |
-| `webgl` | The browser did not start 3D graphics. |
+| `webgl` | The browser did not start 3D graphics, or stopped them. |
 | `blocked` | The page's security policy blocks WebAssembly. |
 | `maker` | The background worker stopped. |
 | `search` | The search service of `findPlaces` did not answer. |

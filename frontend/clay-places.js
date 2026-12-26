@@ -27,9 +27,12 @@ const tag = (kind, shop, props) => el(kind, { className: "tag", ...props }, sign
 
 // ---------- the clay ----------
 let view, shown = null; // shown: { about, own, title, look, words }
+let asked = null; // what the person wanted last: the arguments of show()
+let starting = null; // stops the first place while it is still being molded
 
 /** Put a place on the table. `about` is the line below its name. */
 async function show(options, { about, own = null, title, key = "" }) {
+  asked = [options, { about, own, title, key }];
   for (const node of $("picks").children) node.setAttribute("aria-pressed", String(node.dataset.key === key));
   $("name").textContent = title || options.name || options.place?.name || "Your building";
   $("line").textContent = "Molding the clay.";
@@ -39,20 +42,42 @@ async function show(options, { about, own = null, title, key = "" }) {
   $("credit").replaceChildren();
   try {
     if (view) await view.show(options);
-    else view = await createClayPlace({ container: "#view", zoom: true, credit: false, margin: clayMargin(), onState, ...options });
+    else {
+      // a quick person picks a building before the first place is ready. Without this, the new model would lie below the old one, out of sight
+      starting?.abort();
+      const { signal } = starting = new AbortController();
+      view = await createClayPlace({ container: "#view", zoom: true, credit: false, margin: clayMargin(), onState, signal, ...options });
+    }
   } catch (error) {
     if (error.name === "AbortError") return;
+    if (error.code === "webgl") return stop(error);
     if (view?.current && shown) label(); // the last place is still on the table
     $("line").textContent = error.message;
     return;
   }
-  shown = { about, own, title, look: {} };
+  shown = { about, own, title, look: options.look || {} };
   photo = null;
   label();
 }
-function onState({ status }) {
-  if (status === "ready") $("hint").className = "on";
+function onState({ status, error }) {
+  if (error?.code === "webgl") stop(error);
+  if (status !== "ready") return;
+  if (document.body.className === "stopped") label();
+  $("hint").className = "on";
 }
+/** The clay can't be drawn. Say so, and never leave another name or picture on the page. */
+function stop({ message }) {
+  $("name").textContent = "The clay did not show";
+  $("line").textContent = message;
+  $("shops").hidden = $("fixer").hidden = true;
+  $("foot").hidden = false;
+  document.body.className = "stopped";
+}
+$("reload").onclick = () => {
+  const [options, about] = asked, look = shown?.own === about.own && shown.look;
+  try { sessionStorage.setItem("clay-again", JSON.stringify([look && Object.keys(look).length ? { ...options, look } : options, about])); } catch { /* no storage: the page starts with the first place */ }
+  window.location.reload();
+};
 function label() {
   const { current } = view, guessed = current.facts.guessed.some(fact => /colors/i.test(fact));
   const from = !current.mapped ? `The map gave the shape and the place. ${shown.look.wall?.color ? "You gave the colors. The windows" : "The colors, windows"} and doors are a guess that you can fix.`
@@ -465,7 +490,7 @@ $("facts").onclick = event => { if (event.target === $("facts")) $("facts").clos
 
 // ---------- a newer version ----------
 // The site names the folder of its version in <base>. A page from the browser's cache, or one that stayed open for days, may be older than the site.
-const version = document.querySelector("base")?.getAttribute("href"), busy = () => shown?.own || !$("find").hidden;
+const version = document.querySelector("base")?.getAttribute("href"), busy = () => shown?.own || asked?.[1].own || !$("find").hidden;
 async function renew() {
   if (!version || busy()) return; // never take away what a person is making
   try {
@@ -476,6 +501,8 @@ async function renew() {
   } catch { /* offline, or no storage: this version works too */ }
 }
 document.addEventListener("visibilitychange", () => { if (!document.hidden) renew(); });
-renew();
 
-$("picks").firstChild.click();
+let again = null; // the place that "Load the page again" brings back
+try { again = JSON.parse(sessionStorage.getItem("clay-again")); sessionStorage.removeItem("clay-again"); } catch { /* no storage */ }
+if (again) show(...again); else $("picks").firstChild.click();
+renew();
