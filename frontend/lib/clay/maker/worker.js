@@ -9,12 +9,16 @@ let helpers = null,
   drafts = 0;
 function helper() {
   const it = { worker: new Worker(self.location.href, { name: 'helper' }), onAnswer: null, dead: false };
-  it.worker.onmessage = ({ data }) => data.answer && it.onAnswer?.(data);
-  it.worker.onerror = (e) => {
-    e.preventDefault();
-    it.dead = true;
-    it.onAnswer?.({ answer: 'none' });
-  };
+  it.up = new Promise((ok) => {
+    it.worker.onmessage = ({ data }) => (data.here ? ok() : data.answer && it.onAnswer?.(data));
+    it.worker.onerror = (e) => {
+      e.preventDefault();
+      it.dead = true;
+      ok();
+      it.onAnswer?.({ answer: 'none' });
+    };
+    it.worker.postMessage({ hello: true });
+  });
   return it;
 }
 function hire() {
@@ -140,7 +144,9 @@ async function help({ draft: order, shape, scene, shine, id, round, n }) {
 
 // ---------- orders from the page ----------
 const dropped = new Set();
-let line = Promise.resolve();
+// A browser starts a helper with the help of the worker that hires it, so a busy worker would keep its helpers waiting. The first order waits until
+// they answer, which takes a few hundredths of a second.
+let line = self.name === 'clay' ? Promise.race([Promise.all(hire().map((it) => it.up)), new Promise((ok) => setTimeout(ok, 300))]) : Promise.resolve();
 async function run({ id, mold: order, ...map }) {
   if (dropped.delete(id)) return;
   try {
@@ -156,10 +162,10 @@ async function run({ id, mold: order, ...map }) {
 }
 let helping = Promise.resolve();
 onmessage = ({ data }) => {
-  if (data.draft || data.scene || data.shine || 'shape' in data) helping = helping.then(() => help(data));
+  if (data.hello) postMessage({ here: true });
+  else if (data.draft || data.scene || data.shine || 'shape' in data) helping = helping.then(() => help(data));
   else if (data.drop) dropped.add(data.drop);
   else if (data.mold) line = line.then(() => run(data));
   else run(data);
 };
-if (self.name === 'clay') hire(); // the helpers take a moment to start, so do not wait for the first order
 postMessage({ up: true });
