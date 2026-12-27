@@ -78,23 +78,22 @@ Close to the ground, the map shows shops and other places as small signs: a cup,
 
 `findTowns(text, { limit })` knows about 46,500 towns with 5,000 people or more. The list is part of the package, so the text goes to no server.
 
-`findPlaces(text, { latitude, longitude, limit, url, typing, signal })` finds schools, shops, addresses, streets, and towns. Each result is `{ name, kind, area, latitude, longitude }`. It sends the text to [Photon](https://photon.komoot.io), a free search service without a key that uses OpenStreetMap. A `latitude` and `longitude` put places near there first, and go along rounded to about 1 km. Photon asks for a [reasonable number of requests](https://github.com/komoot/photon#demo-server) and promises no uptime. So tell people where their words go, and pass the `url` of your own Photon server for a busy app. When the service knows the street but not the house number, the number comes from the open address list of the map.
+`findPlaces(text, { latitude, longitude, limit, url, typing, mapbox, signal })` finds schools, shops, addresses, streets, and towns. Each result is `{ name, kind, area, latitude, longitude }`. It sends the text to [Photon](https://photon.komoot.io), a free search service without a key that uses OpenStreetMap. A `latitude` and `longitude` put places near there first, and go along rounded to about 1 km. Photon asks for a [reasonable number of requests](https://github.com/komoot/photon#demo-server) and promises no uptime. So tell people where their words go, and pass the `url` of your own Photon server for a busy app. When the service knows the street but not the house number, the number comes from the open address list of the map.
 
-For suggestions while a person types, pass `typing: true`. Then "400 Broad" is enough for "400 Broad Street, Seattle, WA". An address within 2 km of `latitude` and `longitude` comes from the open address list, and the text goes to no search service. The list covers most of the USA and many other countries, but not all of them. Other text goes to Photon as soon as it says enough: three letters of a name, or a house number and the start of a street. Wait for a pause in the typing, and stop the search before it:
+For suggestions while a person types, pass `typing: true`, and stop the call before it on each key. Then "400 Broad" is enough for "400 Broad Street, Seattle, WA". An address within 2 km of `latitude` and `longitude` comes from the open address list at once, even from the house number alone, and the text goes to no search service. The list covers most of the USA and many other countries, but not all of them. Other text goes to a search service after a pause of a quarter of a second, when it says enough: three letters of a name, or a house number and the start of a street.
 
 ```js
-let pause, looking;
-input.oninput = () => {
-  clearTimeout(pause);
+let looking;
+input.oninput = async () => {
   looking?.abort();
   looking = new AbortController();
   const { signal } = looking;
-  pause = setTimeout(async () => {
-    const places = await findPlaces(input.value, { ...middleOfTheMap, typing: true, signal }).catch(() => []);
-    if (!signal.aborted) showSuggestions(places);
-  }, 350);
+  const places = await findPlaces(input.value, { ...middleOfTheMap, typing: true, signal }).catch(() => []);
+  if (!signal.aborted) showSuggestions(places);
 };
 ```
+
+Photon is free, but it misses many house numbers. For addresses as on a checkout page, pass a [Mapbox](https://docs.mapbox.com/api/search/geocoding/) token as `mapbox`. Text that starts with a number then goes to Mapbox, and Mapbox guesses the person's area from the network when you pass no position. Photon still finds names, and it takes over when Mapbox has no answer. Everyone can read a token on a web page. So make a public token of its own, and tie it to the address of your site. Mapbox allows its addresses on another map, but not its shops and points of interest, and its results must not be stored. See its [product terms](https://www.mapbox.com/legal/product-terms) and [prices](https://www.mapbox.com/pricing).
 
 ## Shops in a building
 
@@ -314,10 +313,10 @@ A page with a strict Content Security Policy needs these sources:
 ```
 script-src 'self' 'wasm-unsafe-eval';
 worker-src blob:;
-connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com https://photon.komoot.io;
+connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com https://photon.komoot.io https://api.mapbox.com;
 ```
 
-Without `worker-src blob:` the maker runs on the page itself, and the page stops for a few seconds. Without `'wasm-unsafe-eval'` it cannot run. The last line is only for the live map, and its second address only for `findPlaces`.
+Without `worker-src blob:` the maker runs on the page itself, and the page stops for a few seconds. Without `'wasm-unsafe-eval'` it cannot run. The last line is only for the live map, its second address only for `findPlaces`, and its third only for `findPlaces` with a `mapbox` token.
 
 With `scan`, add the two stores of laser surveys to `connect-src`: `https://usgs-lidar-public.s3.us-west-2.amazonaws.com` and `https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com`. The reader of scans needs `worker-src blob:`. Without it, a place keeps the shape from the map.
 

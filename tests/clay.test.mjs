@@ -298,6 +298,7 @@ test("a half-typed address becomes the ones close by, and only those", async () 
   assert.deepEqual(await names("ma", { limit: 1 }), ["12 Main St, Oakland, CA"]);
   assert.deepEqual(await names("main street ala"), ["12 Main St, Alameda, CA"]);
   assert.deepEqual(await names("elm"), []);
+  assert.equal((await names("", { limit: 9 })).length, 4, "the number alone finds every street");
   const [{ longitude }] = await nearby(source, { latitude: 0, longitude: 0, number: "12", street: "main" });
   assert(longitude < 0 && longitude > -0.001);
 });
@@ -336,6 +337,8 @@ test("a search sends no more than the words and a rough area, and explains itsel
   const before = asked.length;
   for (const text of ["Li", "400", "400 N", "400 NE", "98101"]) assert.deepEqual(await findPlaces(text, { typing: true }), [], text);
   assert.equal(asked.length, before);
+  await assert.rejects(findPlaces("400 Broad s", { typing: true, signal: AbortSignal.timeout(20) }), { name: "TimeoutError" });
+  assert.equal(asked.length, before, "the next key comes before the pause is over");
   await findPlaces("400 Broad s", { typing: true });
   assert.equal(asked[before][0].searchParams.get("q"), "400 Broad s");
   // a street without the house does not hide behind a house of the same number in another town
@@ -344,6 +347,35 @@ test("a search sends no more than the words and a rough area, and explains itsel
   t.mock.method(globalThis, "fetch", async () => new Response("", { status: 503 }));
   await assert.rejects(findPlaces("Lincoln"), { code: "search" });
   await assert.rejects(findPlaces("Lincoln", { signal: AbortSignal.abort() }), { name: "AbortError" });
+});
+
+test("with a Mapbox token, addresses come from Mapbox, and names and gaps from the other service", async t => {
+  const asked = [], feature = (name, feature_type, coordinates = [-122.35, 47.62]) => ({ geometry: { type: "Point", coordinates }, properties: { name, feature_type, place_formatted: "Seattle, Washington 98109, United States" } });
+  let answer = () => Response.json({ features: [feature("400 Broad Street", "address"), feature("400 Broad Street", "address"), feature("Broad Street", "street"), feature("Broken", "address", [])] });
+  t.mock.method(globalThis, "fetch", async (url, options) => { asked.push([new URL(url), options]); return asked.at(-1)[0].host === "api.mapbox.com" ? answer() : Response.json({ features: [] }); });
+  const hosts = () => asked.splice(0).map(([{ host }]) => host), found = { name: "400 Broad Street", kind: "address", area: "Seattle, Washington 98109, United States", latitude: 47.62, longitude: -122.35 };
+  assert.deepEqual(await findPlaces("400 Broad; st", { mapbox: "pk.a.b", typing: true }), [found, { ...found, name: "Broad Street", kind: "street" }]);
+  const [[url, options]] = asked, sent = name => url.searchParams.get(name);
+  assert.deepEqual([sent("q"), sent("proximity"), sent("access_token"), sent("types")], ["400 Broad st", "ip", "pk.a.b", "address,street"]);
+  assert.deepEqual([options.credentials, options.referrerPolicy], ["omit", "origin"], "a token that is tied to a site needs the name of the site");
+  assert.deepEqual(hosts(), ["api.mapbox.com"]);
+  // a house number alone is enough for Mapbox, and never goes to the other service while a person types
+  await findPlaces("400", { mapbox: "pk.a.b", typing: true });
+  assert.deepEqual(hosts(), ["api.mapbox.com"]);
+  await findPlaces("40", { mapbox: "pk.a.b", typing: true });
+  assert.deepEqual(hosts(), []);
+  await findPlaces("400 Broad St", { mapbox: "pk.a.b", latitude: 47.61234, longitude: -122.31234 });
+  assert.equal(asked[0][0].searchParams.get("proximity"), "-122.31,47.61", "a rough area, not where a person stands");
+  assert.deepEqual(hosts(), ["api.mapbox.com"]);
+  await findPlaces("Lincoln", { mapbox: "pk.a.b" });
+  assert.deepEqual(hosts(), ["photon.komoot.io"]);
+  for (const trouble of [() => new Response("", { status: 403 }), () => Response.json({ features: [] })]) {
+    answer = trouble;
+    await findPlaces("400", { mapbox: "pk.a.b", typing: true });
+    assert.deepEqual(hosts(), ["api.mapbox.com"]);
+    await findPlaces("400 Broad St", { mapbox: "pk.a.b" });
+    assert.deepEqual([...new Set(hosts())], ["api.mapbox.com", "photon.komoot.io"]);
+  }
 });
 
 /** Map data for one building of `w` by `d` meters, with a street in front. */
@@ -413,6 +445,9 @@ test("a published page takes all its files from the folder of its own version", 
   const page = pageOf(file("frontend/index.html"), "abc123"), base = page.indexOf('<base href="./abc123/">');
   assert(base > 0 && base < page.indexOf("<link") && base < page.indexOf("<script"));
   for (const [, address] of page.matchAll(/(?:href|src)="([^"]+)"/g)) assert.match(address, /^(\.\/|https:\/\/)/, address);
+  assert.match(page, /name="mapbox-token" content=""/);
+  assert.match(pageOf(file("frontend/index.html"), "abc123", "pk.ab-1.c_2"), /name="mapbox-token" content="pk\.ab-1\.c_2"/);
+  for (const token of ["sk.a.b", 'pk.a.b"><script>', "abc"]) assert.throws(() => pageOf(file("frontend/index.html"), "abc123", token), /public/);
   // an old page reads the newest version from the site with the same words
   const [, words] = file("frontend/clay-places.js").match(/page\.match\(\/(.+?)\/\)/);
   assert.equal(page.match(new RegExp(words))[1], "./abc123/");

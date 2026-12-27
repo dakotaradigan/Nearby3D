@@ -184,6 +184,7 @@ function onMap({ status, message, position, buildings, chosen, shop }) {
   $("askline").textContent = message;
   if (status === "error" && buildings.length) return;
   const found = status === "found", first = found && $("card").hidden;
+  if (found) remember(position);
   $("card").hidden = !found;
   $("start").hidden = $("search").hidden = found;
   $("ask").textContent = found ? "Found it" : "Where are you?";
@@ -238,47 +239,60 @@ $("gps").hidden = !isLocationSupported();
 $("gps").onclick = () => { if (!map) return; $("gps").disabled = true; $("askline").textContent = "Finding you."; location.locate(); };
 
 // Suggestions come while a person types. Towns come from the page's own list, and an address near the middle of the map from the
-// open address list. For anything else the words go to the search service, after a pause in the typing.
-const PAUSE = 350, NOTE = "Your words go to photon.komoot.io while you type, to find places.";
-let typed = 0, looking = null, resting = 0;
+// open address list. For anything else the words go to a search service. See findPlaces in docs/clay.md.
+let typed = 0, looking = null;
+/** The token for addresses from Mapbox. The site gets it when it is published (scripts/build-site.mjs), so it is not in the repository. */
+const mapbox = document.querySelector("meta[name=mapbox-token]")?.content || undefined;
+$("mapbox").hidden = $("mapboxline").hidden = !mapbox;
 const option = (name, about, onclick, props) => el("button", { type: "button", onclick, ...props }, name, about && el("span", { textContent: about }));
 const placeOption = place => option(place.name, place.area, () => visit(place), { className: "look" });
-const note = text => el("p", { textContent: text, className: "note" });
-/** Where the map is, for places close by. Not when it shows half a country. */
-const closeBy = () => { const view = map?.view; return view?.across < 60000 ? { latitude: view.latitude, longitude: view.longitude } : {}; };
+/** Where to look first: the middle of the map or, when it shows half a country, the last spot that a person chose. */
+function closeBy() {
+  const view = map?.view;
+  if (view?.across < 60000) return { latitude: view.latitude, longitude: view.longitude };
+  try { return JSON.parse(localStorage.getItem("nearby3d-near")) || {}; } catch { return {}; }
+}
+/** Keep the rough area of a spot, about 1 km, on this device. */
+function remember({ latitude, longitude }) {
+  try { localStorage.setItem("nearby3d-near", JSON.stringify({ latitude: +latitude.toFixed(2), longitude: +longitude.toFixed(2) })); } catch { /* no storage: the map tells */ }
+}
 function stopLooking() {
-  clearTimeout(resting);
   looking?.abort();
   looking = new AbortController();
   return [++typed, looking.signal];
 }
 async function search() {
   const [mine, signal] = stopLooking(), text = $("town").value.trim();
-  $("towns").hidden = !text && document.activeElement !== $("town");
-  if (!text) return $("towns").replaceChildren(note(NOTE));
+  $("towns").hidden = !text;
+  if (!text) return $("towns").replaceChildren();
+  // no answer is no trouble yet: a person is still typing, and "Look up" explains what is wrong
+  const finding = findPlaces(text, { ...closeBy(), limit: 5, mapbox, typing: true, signal }).catch(() => []);
   const list = await findTowns(text, { limit: 4 });
   if (mine !== typed) return;
   const towns = list.map(town => option(town.name, `, ${town.state ? `${town.state}, ` : ""}${town.country}`, () => visit({ kind: "town", ...town })));
   const more = option(`Look up “${text}”`, "Search everywhere for it.", () => lookUp(text), { className: "look" });
   // the last suggestions stay until the new ones are here, so the list does not jump under a finger
   const old = [...$("towns").querySelectorAll(".guess")];
-  const fill = guesses => $("towns").replaceChildren(...(/\d/.test(text) ? [...guesses, ...towns] : [...towns, ...guesses]), more, note(NOTE));
+  const fill = guesses => $("towns").replaceChildren(...(/\d/.test(text) ? [...guesses, ...towns] : [...towns, ...guesses]), more);
   for (const node of old) node.dataset.old = "";
   fill(old);
-  resting = setTimeout(async () => {
-    // no answer is no trouble yet: a person is still typing, and "Look up" explains what is wrong
-    const places = await findPlaces(text, { ...closeBy(), limit: 5, typing: true, signal }).catch(() => []);
-    if (mine !== typed) return;
-    const known = new Set(list.map(({ name }) => name));
-    fill(places.filter(({ kind, name }) => kind !== "town" || !known.has(name)).map(place => { const node = placeOption(place); node.classList.add("guess"); return node; }));
-  }, PAUSE);
+  const places = await finding;
+  if (mine !== typed) return;
+  const known = new Set(list.map(({ name }) => name));
+  fill(places.filter(({ kind, name }) => kind !== "town" || !known.has(name)).map(place => { const node = placeOption(place); node.classList.add("guess"); return node; }));
+}
+/** Get ready while the keyboard opens: the addresses close by, and the way to the search services. */
+function warmUp() {
+  findPlaces("0", { ...closeBy(), typing: true }).catch(() => {});
+  if (document.querySelector("link[rel=preconnect]")) return;
+  for (const href of ["https://photon.komoot.io", ...(mapbox ? ["https://api.mapbox.com"] : [])]) document.head.append(el("link", { rel: "preconnect", href, crossOrigin: "anonymous" }));
 }
 /** Search for the whole text, when a person taps "Look up" or presses Enter. */
 async function lookUp(text) {
   const [mine, signal] = stopLooking();
   $("towns").replaceChildren(el("p", { textContent: "Looking it up." }));
   let list, trouble;
-  try { list = await findPlaces(text, { ...closeBy(), limit: 5, signal }); }
+  try { list = await findPlaces(text, { ...closeBy(), limit: 5, mapbox, signal }); }
   catch (error) { if (mine !== typed) return; trouble = error.message; }
   if (mine !== typed) return;
   if (list?.length) $("towns").replaceChildren(...list.map(placeOption));
@@ -296,8 +310,7 @@ function visit(place) {
   } else map?.stand(place);
 }
 $("town").oninput = search;
-$("town").onfocus = () => { if (!$("town").value) search(); };
-$("town").onblur = () => { if (!$("town").value) $("towns").hidden = true; };
+$("town").onfocus = warmUp;
 $("town").onkeydown = event => {
   const first = $("towns").querySelector("button");
   // a suggestion for an earlier text is not what Enter asks for
