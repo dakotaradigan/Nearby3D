@@ -237,46 +237,71 @@ const location = createLocationTracker({
 $("gps").hidden = !isLocationSupported();
 $("gps").onclick = () => { if (!map) return; $("gps").disabled = true; $("askline").textContent = "Finding you."; location.locate(); };
 
-let typed = 0, looking = null;
+// Suggestions come while a person types. Towns come from the page's own list, and an address near the middle of the map from the
+// open address list. For anything else the words go to the search service, after a pause in the typing.
+const PAUSE = 350, NOTE = "Your words go to photon.komoot.io while you type, to find places.";
+let typed = 0, looking = null, resting = 0;
 const option = (name, about, onclick, props) => el("button", { type: "button", onclick, ...props }, name, about && el("span", { textContent: about }));
-async function search() {
-  const mine = ++typed, text = $("town").value.trim();
+const placeOption = place => option(place.name, place.area, () => visit(place), { className: "look" });
+const note = text => el("p", { textContent: text, className: "note" });
+/** Where the map is, for places close by. Not when it shows half a country. */
+const closeBy = () => { const view = map?.view; return view?.across < 60000 ? { latitude: view.latitude, longitude: view.longitude } : {}; };
+function stopLooking() {
+  clearTimeout(resting);
   looking?.abort();
-  $("towns").hidden = !text;
-  if (!text) return;
+  looking = new AbortController();
+  return [++typed, looking.signal];
+}
+async function search() {
+  const [mine, signal] = stopLooking(), text = $("town").value.trim();
+  $("towns").hidden = !text && document.activeElement !== $("town");
+  if (!text) return $("towns").replaceChildren(note(NOTE));
   const list = await findTowns(text, { limit: 4 });
   if (mine !== typed) return;
   const towns = list.map(town => option(town.name, `, ${town.state ? `${town.state}, ` : ""}${town.country}`, () => visit({ kind: "town", ...town })));
-  const more = option(`Look up “${text}”`, "Schools, shops, addresses. Sends your words to photon.komoot.io.", () => lookUp(text), { className: "look" });
-  // a number, or many words: no town looks like that
-  $("towns").replaceChildren(...(/\d|\S+\s+\S+\s+\S/.test(text) ? [more, ...towns] : [...towns, more]));
+  const more = option(`Look up “${text}”`, "Search everywhere for it.", () => lookUp(text), { className: "look" });
+  // the last suggestions stay until the new ones are here, so the list does not jump under a finger
+  const old = [...$("towns").querySelectorAll(".guess")];
+  const fill = guesses => $("towns").replaceChildren(...(/\d/.test(text) ? [...guesses, ...towns] : [...towns, ...guesses]), more, note(NOTE));
+  for (const node of old) node.dataset.old = "";
+  fill(old);
+  resting = setTimeout(async () => {
+    // no answer is no trouble yet: a person is still typing, and "Look up" explains what is wrong
+    const places = await findPlaces(text, { ...closeBy(), limit: 5, typing: true, signal }).catch(() => []);
+    if (mine !== typed) return;
+    const known = new Set(list.map(({ name }) => name));
+    fill(places.filter(({ kind, name }) => kind !== "town" || !known.has(name)).map(place => { const node = placeOption(place); node.classList.add("guess"); return node; }));
+  }, PAUSE);
 }
-/** Ask the search service. Only when a person taps "Look up" or presses Enter, never while they type. */
+/** Search for the whole text, when a person taps "Look up" or presses Enter. */
 async function lookUp(text) {
-  const mine = ++typed, view = map?.view, close = view?.across < 60000 ? view : {};
-  looking?.abort();
-  looking = new AbortController();
+  const [mine, signal] = stopLooking();
   $("towns").replaceChildren(el("p", { textContent: "Looking it up." }));
   let list, trouble;
-  try { list = await findPlaces(text, { latitude: close.latitude, longitude: close.longitude, limit: 5, signal: looking.signal }); }
+  try { list = await findPlaces(text, { ...closeBy(), limit: 5, signal }); }
   catch (error) { if (mine !== typed) return; trouble = error.message; }
   if (mine !== typed) return;
-  if (list?.length) $("towns").replaceChildren(...list.map(place => option(place.name, place.area, () => visit(place), { className: "look" })));
+  if (list?.length) $("towns").replaceChildren(...list.map(placeOption));
   else $("towns").replaceChildren(el("p", { textContent: trouble || "Nothing found. Add the town to it, or type only the town and find the building on the map." }));
 }
 function visit(place) {
+  stopLooking();
   $("town").value = "";
-  $("towns").hidden = true;
   $("town").blur();
-  typed++;
+  $("towns").replaceChildren();
+  $("towns").hidden = true;
   if (/town|street/.test(place.kind)) {
     map?.go({ ...place, across: place.kind === "town" ? 1600 : 500 });
     $("askline").textContent = `${place.name}. Tap the building that you want.`;
   } else map?.stand(place);
 }
 $("town").oninput = search;
+$("town").onfocus = () => { if (!$("town").value) search(); };
+$("town").onblur = () => { if (!$("town").value) $("towns").hidden = true; };
 $("town").onkeydown = event => {
-  if (event.key === "Enter") $("towns").querySelector("button")?.click();
+  const first = $("towns").querySelector("button");
+  // a suggestion for an earlier text is not what Enter asks for
+  if (event.key === "Enter" && first) { if ("old" in first.dataset) lookUp($("town").value.trim()); else first.click(); }
   if (event.key === "Escape") { $("town").value = ""; search(); }
 };
 

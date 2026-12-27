@@ -1,6 +1,6 @@
 // The maker's front door: a position or a place goes in, clay comes out. The same code runs in a browser worker, on the page, and in Node.
 import letters from 'nearby3d:letters';
-import { addresses, locate as locateIn } from './addresses.js';
+import { addresses, locate as locateIn, nearby as nearbyIn } from './addresses.js';
 import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { allRoof, arena } from './forms.js';
@@ -145,6 +145,13 @@ export const locate = (where) =>
   onMap(async () => {
     spot(where);
     return locateIn(await source(where.tiles), where);
+  });
+
+/** The addresses near a position that a half-typed one can become. */
+export const nearby = (where) =>
+  onMap(async () => {
+    spot(where);
+    return nearbyIn(await source(where.tiles), where);
   });
 
 /** The shops and other places in one tile of the street map, the best known first. */

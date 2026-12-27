@@ -7,7 +7,7 @@ import * as nearby3d from "nearby3d";
 import * as places from "nearby3d/places";
 import { PbfWriter } from "pbf";
 import { createClayMap, createClayPlace, findBuildings, findPlaces, findTowns, moldClay, SIGNS } from "nearby3d/clay";
-import { addresses, locate, sameStreet } from "../frontend/lib/clay/maker/addresses.js";
+import { addresses, becomes, locate, nearby, sameStreet } from "../frontend/lib/clay/maker/addresses.js";
 import { build } from "../frontend/lib/clay/maker/build.js";
 import { allRoof, arena, landmark } from "../frontend/lib/clay/maker/forms.js";
 import { clean, fromMap } from "../frontend/lib/clay/maker/look.js";
@@ -287,7 +287,25 @@ test("a house number belongs to its building, and a typed one is found on its st
   assert.equal(sameStreet("Rungestraße"), sameStreet("Rungestr."));
 });
 
+test("a half-typed address becomes the ones close by, and only those", async () => {
+  for (const [typed, street] of [["4", "4th Ave"], ["4th av", "4th Avenue"], ["fourth", "4th Ave"], ["45", "NE 45th St"], ["ne 45th s", "Northeast 45th Street"], ["148th n", "148th Ave NE"], ["main st oak", "Main Street Oakland CA"], ["Rungestr", "Rungestraße"]]) assert(becomes(typed, street), `${typed} -> ${street}`);
+  for (const [typed, street] of [["main", "Old Main St"], ["st main", "Main St"], ["ma st", "Main St"], ["main st port", "Main Street Oakland CA"]]) assert(!becomes(typed, street), `${typed} -> ${street}`);
+  // one tile at 0°, 0°: a unit is about 0.6 m
+  const at = (x, number, street, more) => ({ type: 1, props: { number, street, country: "US", address_levels: '[{"value":"CA"},{"value":"OAKLAND"}]', ...more }, geom: [[[x, 5]]] });
+  const tile = { extent: 4096, features: [at(3000, "12", "MAPLE AVE"), at(4000, "12", "Main St"), at(3990, "12", "Main St", { unit: "B" }), at(3900, "12", "Main St", { postal_city: "Alameda" }), at(4090, "120", "Main St"), at(4090, "12", "Old Main St")] };
+  const source = { layer: async (theme, x, y) => (x === 8191 && y === 8192 ? tile : null) }, names = async (street, more) => (await nearby(source, { latitude: 0, longitude: 0, number: "12", street, ...more })).map(({ name, area }) => `${name}, ${area}`);
+  assert.deepEqual(await names("ma"), ["12 Main St, Oakland, CA", "12 Main St, Alameda, CA", "12 Maple Ave, Oakland, CA"], "the closest first, and the flats of a house once");
+  assert.deepEqual(await names("ma", { limit: 1 }), ["12 Main St, Oakland, CA"]);
+  assert.deepEqual(await names("main street ala"), ["12 Main St, Alameda, CA"]);
+  assert.deepEqual(await names("elm"), []);
+  const [{ longitude }] = await nearby(source, { latitude: 0, longitude: 0, number: "12", street: "main" });
+  assert(longitude < 0 && longitude > -0.001);
+});
+
 test("a typed address is written the way the search service knows it", () => {
+  // while a person types, "s" can still become "street", and "rd" can't become anything else
+  assert.deepEqual(["12 Broad s", "12 Broad st", "12 Broad rd", "12 Broad ne", "12 ne 8"].map(text => readAddress(text, true).street), ["Broad s", "Broad st", "Broad road", "Broad northeast", "northeast 8"]);
+  assert.equal(readAddress("12 Broad st, Sea", true).street, "Broad street");
   assert.deepEqual(readAddress("12 5th ave ne, Seattle"), { number: "12", street: "5th avenue northeast", rest: "Seattle" });
   assert.equal(readAddress("7 St Johns Rd").street, "St Johns road");
   for (const text of ["Lincoln Elementary", "Rungestraße 12", "98101"]) assert.equal(readAddress(text), null);
@@ -314,6 +332,15 @@ test("a search sends no more than the words and a rough area, and explains itsel
   assert.deepEqual((await findPlaces("12 5th Ave NE", { url: "https://search.example/api/" })).map(({ name, kind }) => [name, kind]), [["12 5th Avenue Northeast", "address"]]);
   assert.equal(asked.at(-1)[0].host, "search.example");
   assert.deepEqual(await findPlaces(" "), []);
+  // a text that is too short to mean something goes nowhere while a person types
+  const before = asked.length;
+  for (const text of ["Li", "400", "400 N", "400 NE", "98101"]) assert.deepEqual(await findPlaces(text, { typing: true }), [], text);
+  assert.equal(asked.length, before);
+  await findPlaces("400 Broad s", { typing: true });
+  assert.equal(asked[before][0].searchParams.get("q"), "400 Broad s");
+  // a street without the house does not hide behind a house of the same number in another town
+  features = [point({ osm_key: "highway", type: "street", name: "Broad Street", city: "Seattle", ...home }), point({ osm_key: "building", type: "house", housenumber: "400", street: "Broad Street", city: "Tacoma", ...home })];
+  assert.deepEqual((await findPlaces("400 Broad St")).map(({ name, area }) => `${name}, ${area}`), ["400 Broad Street, Tacoma, Washington, United States", "Broad Street, Seattle, Washington, United States"]);
   t.mock.method(globalThis, "fetch", async () => new Response("", { status: 503 }));
   await assert.rejects(findPlaces("Lincoln"), { code: "search" });
   await assert.rejects(findPlaces("Lincoln", { signal: AbortSignal.abort() }), { name: "AbortError" });

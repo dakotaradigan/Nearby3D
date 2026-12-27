@@ -12,13 +12,17 @@ const LONG = Object.fromEntries(
     .map((pair) => pair.split(' ')),
 );
 const WAY = { n: 'north', s: 'south', e: 'east', w: 'west', ne: 'northeast', nw: 'northwest', se: 'southeast', sw: 'southwest' };
-/** "12 5th ave ne, Seattle" -> { number: "12", street: "5th avenue northeast", rest: "Seattle" }. Null when it is no address that starts with a number. */
-export function readAddress(text) {
+/**
+ * "12 5th ave ne, Seattle" -> { number: "12", street: "5th avenue northeast", rest: "Seattle" }. Null when it is no address that starts with a number.
+ * In a text that a person is still `typing`, the last word stays when it can become the full one: the "s" of "12 Broad s" is no south yet.
+ */
+export function readAddress(text, typing = false) {
   const [, number, street, rest] = text.trim().match(/^(\d+[a-z]?)\s+([^,]*\p{L}[^,]*),?\s*(.*)$/iu) || [];
   if (!number) return null;
   const words = street.trim().split(/\s+/);
   const full = words.map((word, i) => {
     const key = word.toLowerCase().replace(/\.$/, '');
+    if (typing && !rest && i === words.length - 1 && (LONG[key] || WAY[key])?.startsWith(key)) return word;
     if (WAY[key] && words.length > 1) return WAY[key];
     // "St" at the start is a saint
     return i && LONG[key] ? LONG[key] : word;
@@ -38,21 +42,32 @@ function read({ properties: p = {}, geometry }) {
   return name ? { name, kind: kindOf(p), area: area.join(', '), latitude, longitude, number: p.housenumber } : null;
 }
 
+/** An address with a letter or two of a street, or a name of three letters. A number alone can be anything. */
+const enough = (typed, home) =>
+  home
+    ? home.street.split(' ').some((word) => word.length > 1 && !Object.entries(WAY).flat().includes(word.toLowerCase()))
+    : typed.length > 2 && /\p{L}/u.test(typed);
+
 /**
  * Schools, shops, addresses, streets and towns by name, the best match first. This sends `text` to a search service:
  * Photon by Komoot, unless `url` names your own. `latitude` and `longitude` put places close by first.
+ *
+ * With `typing`, the text may be unfinished. An address close to `latitude` and `longitude` then comes from the open address
+ * list of the map, and the text goes to the search service only when there is none. Call it when a person pauses, not on each key.
  */
-export async function findPlaces(text, { latitude, longitude, limit = 6, url = PHOTON, tiles, signal } = {}) {
-  const typed = String(text).trim().slice(0, 160);
-  if (typed.length < 2) return [];
+export async function findPlaces(text, { latitude, longitude, limit = 6, url = PHOTON, tiles, typing = false, signal } = {}) {
+  const typed = String(text).trim().slice(0, 160),
+    home = readAddress(typed, typing);
+  if (typed.length < 2 || (typing && !enough(typed, home))) return [];
   const late = AbortSignal.timeout(9000),
-    stop = signal ? (AbortSignal.any?.([signal, late]) ?? signal) : late;
+    stop = signal ? (AbortSignal.any?.([signal, late]) ?? signal) : late,
+    here = Number.isFinite(latitude) && Number.isFinite(longitude);
   const search = async (words) => {
     const query = new URL(url);
     query.searchParams.set('q', words);
     query.searchParams.set('limit', String(limit * 2)); // one street often comes in pieces
     query.searchParams.set('lang', 'en');
-    if (Number.isFinite(latitude) && Number.isFinite(longitude)) {
+    if (here) {
       // about 1 km: enough to know the town, and not where a person stands
       query.searchParams.set('lat', latitude.toFixed(2));
       query.searchParams.set('lon', longitude.toFixed(2));
@@ -66,32 +81,34 @@ export async function findPlaces(text, { latitude, longitude, limit = 6, url = P
       if (signal?.aborted) throw signal.reason;
       throw Object.assign(new Error('The search service did not answer. Type a town, then find the building on the map.', { cause }), { code: 'search' });
     }
-    const seen = new Set();
-    return (Array.isArray(list) ? list : [])
-      .map(read)
-      .filter((place) => place && !seen.has(`${place.name}|${place.area}`) && seen.add(`${place.name}|${place.area}`));
+    return once((Array.isArray(list) ? list : []).map(read).filter(Boolean));
   };
 
-  const home = readAddress(typed);
   if (!home) return tidy(await search(typed), limit);
-  // the service often knows the street and not the house. The open address list on the map knows the house
   const { number, street, rest } = home,
     same = (place) => place.number?.toLowerCase() === number.toLowerCase();
+  if (typing && here) {
+    const close = await ask({ nearby: { latitude, longitude, number, street: `${street} ${rest}`, limit, tiles: address(tiles) } }, stop).catch(() => []);
+    signal?.throwIfAborted();
+    if (close.length) return close.map((place) => ({ ...place, kind: 'address' }));
+  }
   let found = await search([number, street, rest].filter(Boolean).join(' '));
   if (!found.length) found = await search([street, rest].filter(Boolean).join(' '));
-  if (!found.some(same)) {
-    const streets = found.filter((place) => place.kind === 'street').slice(0, 3),
-      houses = await Promise.all(
-        streets.map((at) =>
-          ask({ locate: { latitude: at.latitude, longitude: at.longitude, number, street: at.name, tiles: address(tiles) } }, stop).then(
-            (house) => house && { ...house, kind: 'address', area: at.area },
-            () => null,
-          ),
+  // the service often knows the street and not the house. The open address list on the map knows the house
+  const known = new Set(found.filter(same).map((place) => place.area)),
+    streets = found.filter((place) => place.kind === 'street' && !known.has(place.area)).slice(0, typing ? 3 : 5),
+    houses = await Promise.all(
+      streets.map((at) =>
+        ask({ locate: { latitude: at.latitude, longitude: at.longitude, number, street: at.name, tiles: address(tiles) } }, stop).then(
+          (house) => house && { ...house, kind: 'address', area: at.area, number },
+          () => null,
         ),
-      );
-    signal?.throwIfAborted();
-    found.unshift(...houses.filter(Boolean));
-  }
-  return tidy(found, limit);
+      ),
+    );
+  signal?.throwIfAborted();
+  // a house takes the place of its street, because the service puts what is close first
+  const all = once(found.map((place) => houses[streets.indexOf(place)] || place));
+  return tidy([...all.filter(same), ...all.filter((place) => !same(place))], limit);
 }
+const once = (list) => [...new Map(list.map((place) => [`${place.name}|${place.area}`, place])).values()];
 const tidy = (list, limit) => list.slice(0, limit).map(({ name, kind, area, latitude, longitude }) => ({ name, kind, area, latitude, longitude }));

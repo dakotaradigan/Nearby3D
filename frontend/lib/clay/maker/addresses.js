@@ -1,6 +1,6 @@
 // House numbers: which address belongs to which building, and where a typed address is.
 import { homeOf } from './place.js';
-import { around, toLatLon, toWorld } from './tiles.js';
+import { around, prop, toLatLon, toWorld } from './tiles.js';
 
 const DIRECTION = /^(n|s|e|w|ne|nw|se|sw)$/i;
 /** "5TH AVE NE" -> "5th Ave NE". Words that already have small letters stay. */
@@ -48,16 +48,74 @@ const SHORT = Object.fromEntries(
     .split(/,\s*/)
     .map((pair) => pair.split(' ')),
 );
-export const sameStreet = (text) =>
+const wordsOf = (text) =>
   text
     .normalize('NFD')
     .replace(/[\u0300-\u036f.]/g, '')
     .toLowerCase()
     .replace(/(\p{L})stra(ss|ß)e\b/gu, '$1str')
-    .split(/[\s-]+/)
-    .filter(Boolean)
+    .split(/[\s,-]+/)
+    .filter(Boolean);
+export const sameStreet = (text) =>
+  wordsOf(text)
     .map((word) => SHORT[word] || word)
     .join(' ');
+
+/** Every way to write a word: "ave" is ave, avenue and av. */
+const spellings = (word) => {
+  const short = SHORT[word] || word;
+  return [word, short, ...Object.keys(SHORT).filter((long) => SHORT[long] === short)];
+};
+/** Can this street, with its town, be what a person is typing? The last word may be unfinished, and words may be left out: "148th n" becomes "148th Ave NE". */
+export function becomes(typed, full) {
+  const want = wordsOf(typed),
+    words = wordsOf(full);
+  let at = 0;
+  return want.every((word, i) => {
+    const starts = (other) => i === want.length - 1 && spellings(other).some((form) => form.startsWith(word)),
+      hit = words.findIndex((other, k) => k >= at && (sameStreet(other) === sameStreet(word) || starts(other)));
+    // at the front only a direction may be left out: "Main" is not "Old Main St"
+    if (hit < 0 || (!i && !words.slice(0, hit).every((other) => DIRECTION.test(sameStreet(other))))) return false;
+    at = hit + 1;
+    return true;
+  });
+}
+
+/** A point of `around`, back on the globe. */
+const onGlobe = ({ latitude, longitude }, [x, y]) => {
+  const [wx, wy] = toWorld(latitude, longitude),
+    k = 2 * 20037508.342789244 * Math.cos((latitude * Math.PI) / 180);
+  return toLatLon(wx + x / k, wy - y / k);
+};
+
+/**
+ * The addresses near a spot that a half-typed one can become, the closest first. `street` is all that was typed after the number.
+ * Everything comes from the tiles of the map, so the typed words stay on the device.
+ */
+export async function nearby(source, { latitude, longitude, number, street, reach = 2000, limit = 6 }) {
+  const { address = [] } = await around(source, latitude, longitude, reach, { addresses: ['address'] }),
+    same = String(number).toLowerCase(),
+    found = new Map();
+  for (const f of address) {
+    const a = String(f.props.number).trim().toLowerCase() === same && read(f);
+    if (!a) continue;
+    // from the largest to the smallest: a state, then a town
+    const levels = [prop(f, 'address_levels') || []].flat().map((level) => level?.value),
+      area = [f.props.postal_city || levels.at(-1), levels.length > 1 && levels[0]].filter(Boolean);
+    if (!becomes(street, [a.street, ...area, f.props.postcode].filter(Boolean).join(' '))) continue;
+    // the flats of one house share its number
+    const key = `${sameStreet(a.street)}|${sameStreet(area.join(' '))}`,
+      far = Math.hypot(...a.at);
+    if (!(found.get(key)?.far <= far)) found.set(key, { a, far, area: area.map((part) => (part.length > 3 ? readable(part) : part)).join(', ') });
+  }
+  return [...found.values()]
+    .sort((p, q) => p.far - q.far)
+    .slice(0, limit)
+    .map(({ a, area }) => {
+      const [lat, lon] = onGlobe({ latitude, longitude }, a.at);
+      return { name: written(a), area, latitude: lat, longitude: lon };
+    });
+}
 
 /** Where is this house number, on this street, near this spot? It reads the open address list of the map. */
 export async function locate(source, { latitude, longitude, number, street }) {
@@ -71,9 +129,7 @@ export async function locate(source, { latitude, longitude, number, street }) {
         .sort((a, b) => Math.hypot(...a.at) - Math.hypot(...b.at));
     if (hits.length) {
       const [a] = hits,
-        [wx, wy] = toWorld(latitude, longitude),
-        k = 2 * 20037508.342789244 * Math.cos((latitude * Math.PI) / 180),
-        [lat, lon] = toLatLon(wx + a.at[0] / k, wy - a.at[1] / k);
+        [lat, lon] = onGlobe({ latitude, longitude }, a.at);
       return { name: written(a), latitude: lat, longitude: lon };
     }
   }
