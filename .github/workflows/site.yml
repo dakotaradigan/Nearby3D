@@ -25,6 +25,8 @@ jobs:
           fetch-depth: 5 # the versions before this one stay for pages that are still open
       - name: Collect the page and the files that it uses
         run: node scripts/build-site.mjs site
+        env:
+          MAPBOX_TOKEN: ${{ vars.MAPBOX_TOKEN || secrets.MAPBOX_TOKEN }} # optional: a public token, see docs/development.md
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v4
         with:
