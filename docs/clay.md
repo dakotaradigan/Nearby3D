@@ -134,7 +134,8 @@ A logo is a trademark of its owner, and this package gives you no right to it. I
 | `credit` | `true` | `false` hides the map credit. Then show `clay.current.credit` near the model yourself. |
 | `accuracy`, `heading` | 10 m, none | Improve the choice of building. `heading` is a compass direction in degrees. |
 | `tiles` | Overture Maps | Read the map from your own copy. See [below](#map-data). |
-| `onState` | | Receive `{ status, message, error }`. `status` is `molding`, `sculpting`, `ready`, or `error`. |
+| `scan` | `false` | Experimental. `true` reads the real shape of a building in the USA from a public laser survey. See [below](#real-shapes-from-laser-scans). |
+| `onState` | | Receive `{ status, message, error }`. `status` is `molding`, `sculpting`, `ready`, or `error`. With `scan` there are [three more](#real-shapes-from-laser-scans). |
 | `signal` | | Abort to remove the clay place. |
 
 ## The clay on the page
@@ -231,7 +232,7 @@ await clay.show({
 
 ## What is real and what is guessed
 
-Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. Windows, doors, garages, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. The names on the signs come from the map; how the signs look is a guess. When a name gets no sign, `facts.fromMap` says so: "A name that got no sign: …" when no wall is free or the clay letters lack the script, and "No name sign. …" when the map does not say clearly whose building it is.
+Outlines, streets, water, and most trees come from the map. Heights do too, where the map has them. With a [laser scan](#real-shapes-from-laser-scans), the shape, the heights and the trees are measured, and `facts.measured` lists them. Windows, doors, garages, people, cars, and most colors are guesses, and proportions are rounded off. `current.facts` lists this for each place. Buildings that the map draws in detail look close to real. A building with only an outline gets a plausible front, which can be wrong. The names on the signs come from the map; how the signs look is a guess. When a name gets no sign, `facts.fromMap` says so: "A name that got no sign: …" when no wall is free or the clay letters lack the script, and "No name sign. …" when the map does not say clearly whose building it is.
 
 ### Shapes that are not a box with a roof
 
@@ -244,7 +245,39 @@ Most buildings are walls, windows and a roof. Some are not, and the maker shapes
 - **Buildings that are all roof.** A roof as high as its building, like a glass pyramid, starts at the ground and keeps its full height. A glass roof is pale blue.
 - **Monuments.** A building with two or more monument or historic site entries in the map's list of places, and no fewer than its shops, gets arched openings and no awnings.
 
-A look card does not replace these shapes. What the map does not draw, the maker cannot shape: a free-form building that the map gives as a single outline with no parts still becomes a block with windows.
+A look card does not replace these shapes. What the map does not draw, the maker cannot shape: a free-form building that the map gives as a single outline with no parts still becomes a block with windows. In the USA, a laser scan can give such a building its shape.
+
+## Real shapes from laser scans
+
+**Experimental, and only for the USA.** For most buildings the map has an outline and no more, so a school or a house becomes a block with a guessed roof. The USA has measured nearly all of its land with lasers from airplanes, and gives the points away. With `scan`, a clay place reads the points of its building and molds what they show: the real roofs, wings and heights.
+
+```js
+const clay = await createClayPlace({ container: "#clay", latitude: 47.6205, longitude: -122.3493, scan: true });
+```
+
+The place shows at once, with the shape from the map. A worker reads the scan meanwhile. When the shape is there, the building is worked again, and `onState` gets three more values for `status`:
+
+| `status` | Meaning |
+| --- | --- |
+| `measuring` | A scan is being read. `bytes` counts the download so far. |
+| `measured` | The clay now has the measured shape, and `current` has changed: `facts.measured` lists what the laser gave, and `credit` names the owner of the survey. |
+| `not-measured` | The place keeps the shape from the map. `reason` says why, and `message` says it for a person. |
+
+`reason` is `no-survey` (none is flown there), `no-points` (the surveys are too thin there), `differs` (the scan speaks against the map), `detailed` (the map draws the building in ten or more parts with heights), `large` (too many points for a phone), `saver` (the browser asks pages to save data), `unbuilt` (the maker could not build the scan), or `store`, `slow`, `no-worker` and `blocked` when the scan did not load. With `measured` and `not-measured`, `detail` names the surveys that were asked, for a bug report.
+
+`current.place.scan` holds the measured shape. An app that keeps `current.place` molds the same shape again with no download, and without `scan`. To keep shapes on the device, pass a store in place of `true`: any object with `get(id)` and `set(id, value)`, such as a `Map` or a wrapper around IndexedDB. A building that was measured before then gets its real shape at once. The object can also have `read(place, { signal, onProgress })`, your own reader in place of the public stores. It resolves to `{ scan }`, with a shape that an earlier `current.place.scan` held, or to `{ scan: null, why }`.
+
+What to know before you turn it on:
+
+- **Where.** The points come from two public stores: the 3D Elevation Program of the US Geological Survey, and NOAA's Digital Coast. In a test with 48 towns across the USA, 46 had a scan with enough points. For a place outside the USA nothing is loaded.
+- **How much.** A building took 1.4 to 10 MB in tests with twelve buildings, 4 MB in the middle, and never more than about 15 MB. The list of surveys (170 KB, gzipped) and the reader (150 KB) load once, with the first scan. A fast connection reads a building in 1 to 3 seconds.
+- **How old.** A scan shows the building as it was on the day of the flight. `facts.measured` gives the year. The reader checks each scan against the map: when less than half of the outline has something on it, or its height is far from the height on the map, the place keeps the shape from the map.
+- **What a laser does not see.** Windows and doors stay a guess. A laser passes through glass, so a building that the map draws in many parts keeps those. Trees over a low roof can hide it.
+- **How exact.** The maker tidies what the laser gives, because clay that shows every doubt of a scan looks unfinished. Walls and the edges of roofs become straight lines, an eave is level, and a roof becomes flat faces where the points show them. Where they do not, on a house with many bays or under trees, the piece gets a plain roof that climbs from its main walls, at the measured height and pitch. So the wings, the heights and the kind of roof are real, and a small bay or dormer can be missing.
+- **Privacy.** The reader asks the store for the files around the building, and one file can cover as little as 50 m. So the storage host, Amazon S3, sees the IP address and can tell which building it is, or one right next to it. That is much finer than the map tiles, which cover 1 to 5 km. Tell the people who use your app, pass a `read` that asks your own server, or leave `scan` off.
+- **Credit.** `current.credit` gets "USGS 3D Elevation Program" or "NOAA Digital Coast". Show it with the model, as you do with the map credit.
+- **Look.** `look` changes only the colors of a measured building, as for a building that the map draws in detail.
+- **Not yet.** `moldClay` does not read scans, and neither does Node.
 
 ## Map data
 
@@ -265,6 +298,8 @@ connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com https:
 ```
 
 Without `worker-src blob:` the maker runs on the page itself, and the page stops for a few seconds. Without `'wasm-unsafe-eval'` it cannot run. The last line is only for the live map, and its second address only for `findPlaces`.
+
+With `scan`, add the two stores of laser surveys to `connect-src`: `https://usgs-lidar-public.s3.us-west-2.amazonaws.com` and `https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com`. The reader of scans needs `worker-src blob:`. Without it, a place keeps the shape from the map.
 
 ## Errors
 

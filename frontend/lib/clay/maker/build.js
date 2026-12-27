@@ -20,10 +20,11 @@ import {
   segDist,
   area,
 } from './sdf.js';
-import { mold } from './mold.js';
+import { flagAt, mold } from './mold.js';
 import { HAND } from './hand.js';
 import { hang } from './boards.js';
 import { allRoof, arena, landmark, shells } from './forms.js';
+import { dress, measured, NARROW, props, sculpt } from './scanned.js';
 
 const lin = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const NAMED = {
@@ -136,9 +137,10 @@ const stair = (t) => Math.floor(t) + clamp((t - Math.floor(t) - 0.7) / 0.3, 0, 1
 const STOREY = { house: 2.9, apartments: 3.1, shop: 3.8, office: 3.7, church: 4.2, public: 4, industrial: 4.2 };
 /**
  * look: a look card (see look.js). paint: a look card of which only the colors count, for a building that keeps the shape the map gives it piece by piece.
+ * style: the look card of a building whose shape a laser measured. The scan gives the shape, the card gives the colors, the kind of wall and the kind of windows.
  * stamp: press the coordinates into the back of the base. Off by default, since the building may be someone's home.
  */
-export function build(place, { name, font, slab = '#c96f4a', look = null, paint = null, stamp = false } = {}) {
+export function build(place, { name, font, slab = '#c96f4a', look = null, paint = null, style = null, stamp = false } = {}) {
   if (look) {
     const flat = !look.roof || look.roof.form === 'flat',
       fl = Math.max(1, look.floors || 2),
@@ -172,7 +174,8 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     tags = place.tags,
     pieces = [],
     real = [],
-    guess = [];
+    guess = [],
+    laser = []; // what a laser scan gave
   const use = [tags.building, tags.amenity, tags.tourism, tags.shop && 'retail'].filter(Boolean).join(' ');
   const church = /church|cathedral|chapel|place_of_worship/.test(use),
     monument = MONUMENT.test(use),
@@ -369,6 +372,17 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       canopy: p.tags.building === 'roof',
     })),
   ];
+  // measured from the air: the pieces of the scan are the building, and the outline is only the floor that they stand on
+  const scan = !crafted && !look && place.scan?.parts?.length ? place.scan : null,
+    styled = scan ? style : null;
+  if (scan) {
+    vols = [
+      { tags: {}, polys: mainRings, H: 1, main: true },
+      ...scan.parts.map((p) => ({ tags: {}, polys: [TR(p.rings)], H: p.hi, min: 0, scan: p, coreRings: p.core && TR(p.core) })),
+    ];
+    place = { ...place, parts: [], points: [...place.points.filter((p) => p.kind !== 'tree'), ...(scan.trees || [])] };
+    laser.push(`The shape of the building, in ${scan.parts.length} piece${scan.parts.length > 1 ? 's' : ''}`);
+  }
   // the outline often carries the height of the very top. When its parts reach that top too, the outline itself is only as high as the lowest part on the ground
   {
     const P = vols.slice(1).filter((v) => v.H),
@@ -404,7 +418,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     // where the map draws the stands one by one, they are the seats, and the outline is the wall around them
     field = bowl ? mainRings.flatMap((p) => p.slice(1)).sort((a, b) => Math.abs(area(b)) - Math.abs(area(a)))[0] : null,
     seated = vols.filter((v) => v.stand && v.H),
-    drawn = !!field && seated.length > 2 && seated.reduce((s, v) => s + Math.abs(area(v.polys[0][0])), 0) > 0.25 * Math.abs(area(field));
+    drawn = !!field && (!!scan || (seated.length > 2 && seated.reduce((s, v) => s + Math.abs(area(v.polys[0][0])), 0) > 0.25 * Math.abs(area(field))));
   if (!drawn) vols = vols.filter((v) => !v.stand);
   for (const v of vols) {
     if (v.stand) v.min = 0;
@@ -412,14 +426,15 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   }
   if (!bowl) vols = vols.filter((v) => !v.canopy);
   if (bowl) {
-    vols[0].H ??= clamp(0.16 * Math.sqrt(Math.abs(area(place.target[0][0]))), 12, 45);
+    if (!scan) vols[0].H ??= clamp(0.16 * Math.sqrt(Math.abs(area(place.target[0][0]))), 12, 45);
     // the opening in its roof is not a hole in the ground
     if (!drawn) vols[0].polys = vols[0].polys.map((p) => [p[0]]);
   }
   const hts = vols.map((v) => v.H).filter(Boolean),
     hi_ = Math.round(Math.max(...hts)),
     lo_ = Math.round(vols[0].H);
-  if (vols[0].H != null)
+  if (scan) laser.push(`Heights, up to ${hi_} m`);
+  else if (vols[0].H != null)
     real.push(
       tags.height || place.parts.length
         ? hi_ > lo_
@@ -462,13 +477,14 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   // ---------- free forms: what is not a box with a roof ----------
   const sails = crafted || look ? [] : shells(vols, R, vols[0].H),
     // a building that is known by its roof keeps a plain base under it: no house windows, no awnings, no name boards
-    plain = bowl || (!crafted && !look && allRoof(tags)) || sails.reduce((s, g) => s + g.size, 0) > 0.12 * vols[0].A * R * R,
+    plain = bowl || !!scan || (!crafted && !look && allRoof(tags)) || sails.reduce((s, g) => s + g.size, 0) > 0.12 * vols[0].A * R * R,
     // a monument or a historic site: arched openings, and no awnings
     famed = !crafted && !look && !plain && landmark(place);
   vols = vols.filter((v) => !v.gone);
-  if (plain) place = { ...place, boards: [], shops: [] };
+  if (plain && !scan) place = { ...place, boards: [], shops: [] };
   if (sails.length) guess.push('How high the curved roofs are. The map has their outlines, but no heights');
-  if (drawn) {
+  if (scan && drawn) guess.push('The field, and the color of the seats');
+  else if (drawn) {
     real.push(`${seated.length} stands of seats, each with its slope`);
     guess.push('The field, and the color of the seats');
   } else if (bowl) guess.push('The seats and the field. The map has only the outline of the stadium');
@@ -482,6 +498,8 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   // a bowl stays low, so that you can look into it
   const S = tall
     ? tall / top
+    : scan
+      ? clamp(((bowl ? 0.4 : 0.36) * R) / top, 1, 2) / R
     : bowl
       ? clamp((0.24 * R) / (drawn ? Math.max(vols[0].H, ...seated.map((v) => v.H)) : top), 0.7, 1.75) / R
       : clamp(hs * R, 1.05, 1.75) / R;
@@ -489,19 +507,27 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     ownRoof = clayify(paint?.roof?.color),
     wallC =
       ownWall ||
+      tone(styled?.wall?.color) ||
       clayify(tags['building:colour']) ||
       (plain ? BASE : (famed && clayify(tags['roof:colour'])) || rand.pick(PAL.wall[famed ? 'church' : type] || PAL.wall.yes)),
-    roofC = ownRoof || clayify(tags['roof:colour']) || (kiosk ? PAL.trim : rand.pick(PAL.roof));
+    roofC = ownRoof || tone(styled?.roof?.color) || clayify(tags['roof:colour']) || (kiosk ? PAL.trim : rand.pick(PAL.roof)),
+    trimC = tone(styled?.trim) || PAL.trim;
+  // A wide, low building: at this size its walls would be a thin line under the roof. So it stands on taller walls, as a mapped building does
+  const lift = scan && !bowl ? clamp(0.15 - S * Math.min(9e9, ...scan.parts.filter((p) => !p.floats && p.size > 0.06 * scan.parts.reduce((a, q) => a + q.size, 0)).map((p) => p.lo)), 0, 0.09) : 0;
+  if (lift > 0.01) guess.push('How high the walls are. They are taller than in life, so that windows and doors fit');
   if (paint) real.push('The changes you made');
   if (!look && !(ownWall && ownRoof))
     (tags['building:colour'] || place.parts.some((p) => p.tags['building:colour']) ? real : guess).push(
       'Wall and roof colors' + (tags['building:colour'] ? ', softened a little' : ''),
     );
-  guess.push(
-    tall
-      ? `Proportions. For its width, the real one is ${(1 / (S * R)).toFixed(1)} times taller`
-      : `Proportions. Everything is ${(S * R).toFixed(1)} times taller than life`,
-  );
+  // a measured place is stretched only when it is very low
+  if (scan && S * R < 1.05) laser.push('Proportions. It is as tall for its width as in life');
+  else
+    guess.push(
+      tall
+        ? `Proportions. For its width, the real one is ${(1 / (S * R)).toFixed(1)} times taller`
+        : `Proportions. Everything is ${(S * R).toFixed(1)} times taller than life`,
+    );
   const G = 0.03; // ground level
   const clip = (r, rad) => {
     let o = r;
@@ -550,8 +576,17 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       // what the map draws inside a bowl is a stand or a roof of the stadium itself
       .filter((b) => !(bowl && inside([mainRings[0][0]], ...b.polys[0].reduce((c, p) => [c[0] + p[0] / b.polys[0].length, c[1] + p[1] / b.polys[0].length], [0, 0]))));
 
+  const metres = (x, z) => [R * (x * cy + z * sy), R * (x * sy - z * cy)];
   for (const v of vols) {
     const W = v.W;
+    if (v.scan) {
+      const s = v.scan,
+        tan = (s.hi - s.lo) / Math.sqrt(s.size);
+      // in a stadium, a piece that climbs from the field is a stand of seats
+      v.seats = !!bowl && !s.floats && s.hi - s.lo > 3 && tan > 0.05 && s.lo < 0.6 * top;
+      measured(v, { Field, G, S, R, lift, metres, seats: v.seats });
+      continue;
+    }
     if (W < 0.075 && v.under && !v.shell) {
       // finials: far too thin for fingers, so make them chunky
       const k = 1.9,
@@ -594,7 +629,8 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       );
     } else {
       v.y0 = G + Math.max(0, (v.min || 0) - 0.6) * S - 0.01;
-      v.y1 = G + v.H * S;
+      // the floor under measured pieces is a low step, however large the building is molded: the band of stone at its foot hides its side
+      v.y1 = G + (scan && v.main ? Math.min(v.H * S, 0.024) : v.H * S);
       if (!crafted && !v.main && v.y1 - v.y0 < 0.036) {
         const m = (v.y0 + v.y1) / 2;
         v.y0 = m - 0.018;
@@ -607,7 +643,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       : v.tiny
         ? 'none'
         : v.main && !s && !kiosk && !v.tags['roof:levels'] && (old || type === 'house')
-          ? place.parts.length
+          ? place.parts.length || scan
             ? 'flat'
             : 'hipped'
           : v.tags['roof:levels'] > 0
@@ -764,7 +800,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   }
   if (look) {
   } else if (vols.some((v) => v.tags['roof:shape']) && !place.parts.length) real.push(`Roof type: ${tags['roof:shape']}`);
-  else if (!vols.some((v) => v.tags['roof:shape'])) guess.push('Roof shape');
+  else if (!scan && !vols.some((v) => v.tags['roof:shape'])) guess.push('Roof shape');
 
   // ---------- slab and ground ----------
   const SL = 0.205,
@@ -1188,10 +1224,81 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
         { stage: 8, order: 9 },
       );
   }
+  // the measured pieces that stand close to a piece
+  const closeTo = (v) => {
+    const [a, b, c, d] = v.f.box;
+    return vols.filter((u) => u !== v && u.scan && !u.scan.floats && u.f.box[0] < c + 0.07 && u.f.box[2] > a - 0.07 && u.f.box[1] < d + 0.07 && u.f.box[3] > b - 0.07);
+  };
+  // A narrow piece that stands on the roofs around it is a part of the roof: a lantern over a hall, a raised ridge. It is all roof
+  if (!look)
+    for (const v of vols) {
+      if (!v.scan || v.scan.floats || v.seats) continue;
+      const close = closeTo(v),
+        ring = v.polys[0][0],
+        // how much of its outline, by length, lies against another piece
+        held = ring.reduce(
+          (t, p, k) => {
+            const q = ring[(k + 1) % ring.length],
+              m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2],
+              g = v.f.grad(...m),
+              l = hyp(q[0] - p[0], q[1] - p[1]);
+            return [t[0] + (close.some((u) => u.top(m[0] + g[0] * 0.02, m[1] + g[1] * 0.02) > G) ? l : 0), t[1] + l];
+          },
+          [0, 0],
+        );
+      v.strip = -v.f.min < 0.035 && held[0] > 0.6 * held[1];
+    }
   if (!look)
     vols.forEach((v, i) => {
+      if (v.scan) {
+        // a steep top is a house roof: it gets the roof color and hangs over the walls a little
+        const house = /^(house|church)$/.test(styled ? styled.type : type) || v.pitched > 0.45,
+          solid = !v.scan.floats && !v.seats,
+          lid = !!v.strip,
+          // Two raised strips that touch are one roof: neither is wall where it lies in the other
+          close = closeTo(v).filter((u) => !(lid && u.strip));
+        v.look = {
+          wall: lid ? ownRoof || roofC : ownWall || (v.scan.floats ? SHELL : wallC),
+          // with a look card, a flat roof has the color of the roof too
+          top: lid ? null : v.seats ? seats() : ownRoof || (house || (styled && solid) ? roofC : null),
+          seats: v.seats,
+          // A narrow piece gets narrow eaves. One that is narrower still is a ledge on a wall: a roof that hung over it would be a
+          // loose flap across the windows beside it
+          over: house && solid && !lid && -v.f.min > NARROW ? clamp(-v.f.min * 0.3, 0.006, 0.024) : 0,
+          rows: styled?.wall?.material,
+          rim: tone(styled?.roof?.cornice?.color),
+          windows: !v.seats && !bowl && !lid,
+          // the look card tells the kind of window: a school has wide ones
+          wide: (styled?.front || []).some((row) => /W/.test(row)),
+          lid,
+          under: ownWall || wallC,
+        };
+        sculpt(v, i, v.look, {
+          add,
+          mesh,
+          put,
+          shape,
+          trim: trimC,
+          st: { stage: 5, order: i },
+          T,
+          S,
+          G,
+          R,
+          turn: yaw + scan.parts[0].grid.turn,
+          beside: (x, z) => close.reduce((t, u) => Math.max(t, u.top(x, z)), G),
+          near: (x, z) =>
+            close.reduce(
+              (t, u) => {
+                const d = u.f.at(x, z);
+                return d < t[0] ? [d, u.high(x, z)] : t;
+              },
+              [1, G],
+            ),
+        });
+        return;
+      }
       const t = v.tags,
-        w = (!v.tiny && ownWall) || clayify(t['building:colour']) || (v.canopy ? SHELL : wallC),
+        w = scan && v.main ? PAL.stone : (!v.tiny && ownWall) || clayify(t['building:colour']) || (v.canopy ? SHELL : wallC),
         glassy = !crafted && /glass/.test(t['roof:material'] || '') && !ownRoof && !t['roof:colour'] && v.roof !== 'flat',
         rc = (!v.tiny && ownRoof) || clayify(t['roof:colour']) || (v.roof === 'flat' ? null : v.stand ? seats() : glassy ? GLASSY : roofC),
         gold = /gold/.test(t['building:material'] || ''),
@@ -1259,7 +1366,8 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
         band = (y, r) => [a - 0.05, y - r - 0.02, b - 0.05, c + 0.05, y + r + 0.02, d + 0.05];
       const bare = -v.f.min < 0.035,
         tc = w === PAL.trim || w === '#f6ecdb' ? '#e6d2ae' : PAL.trim;
-      if ((v.roof !== 'dome' || v.f.min < -0.09) && !bare && !diner)
+      // the floor under measured pieces is a low step of stone, with no rim
+      if ((v.roof !== 'dome' || v.f.min < -0.09) && !bare && !diner && !scan)
         add(
           'trim',
           mesh(coil(cor + (v.rise ? 0 : 0.012), mon && v.rise ? 0.026 : 0.007, v.rise ? 0.013 : 0.0165), band(cor, 0.03), 0.0082),
@@ -1507,8 +1615,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   };
   const free = main.ed.filter((e) => !e.party && e.L > 0.07),
     near = (x, z) => free.map((e) => ({ e, d: segDist(x, z, e.a, e.b) })).sort((a, b) => a.d - b.d)[0];
-  const spots = [];
-  if (!look && !plain)
+  const spots = [],
+    gated = !look && (!plain || (scan && !bowl));
+  if (gated)
     for (const p of doors) {
       const [x, z] = T([p.x, p.y]),
         n = near(x, z);
@@ -1523,27 +1632,33 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       !famed,
   );
   const byRoad = [...free].sort((a, b) => roadAt(...a.m) - a.L * 0.2 - (roadAt(...b.m) - b.L * 0.2));
-  if (!look && !spots.length && byRoad.length && !kiosk && !plain) {
+  if (gated && !spots.length && byRoad.length && !kiosk) {
     const e = byRoad[0];
     spots.push({ x: e.m[0], z: e.m[1], e });
     guess.push('The front door');
   }
-  const Hw = main.y1 - G,
-    fl0 = church || monument ? Math.min((Hw - (monument ? 0.05 : 0)) * 0.72, 0.2) : Math.min(0.115, Hw * 0.52);
+  const Hw = scan ? Math.max(0.05, Math.min(...vols.filter((v) => v.scan && !v.scan.floats && v.A > 0.06 * main.A).map((v) => v.lo - G))) : main.y1 - G,
+    fl0 = church || monument ? Math.min((Hw - (monument ? 0.05 : 0)) * 0.72, 0.2) : Math.min(0.115, Hw * 0.52),
+    // A measured house is molded as large as it is, and its windows grow with it (see `dress`). Then its door is as tall as a door in
+    // life, 2.5 m with its frame, and never taller than the tops of the windows beside it
+    floors = clamp(Math.round((Hw - lift) / S / 3.5), 1, Math.max(1, Math.floor((Hw - 0.035) / 0.085))),
+    storey = (Hw - 0.035) / floors,
+    doorH = scan && !bowl ? Math.max(fl0, Math.min(2.5 * S, 0.002 + storey * 0.5 + clamp(storey * 0.29, 0.018, 0.092))) : fl0,
+    doorW = church || monument ? 0.036 : scan ? Math.max(0.024, doorH * 0.21) : 0.024;
   spots.forEach((s, i) => {
     const { e } = s,
       t = ((s.x - e.a[0]) * (e.b[0] - e.a[0]) + (s.z - e.a[1]) * (e.b[1] - e.a[1])) / e.L,
-      w = church || monument ? 0.036 : 0.024,
+      w = doorW,
       u = clamp(t, w + 0.03, e.L - w - 0.03),
       x = mix(e.a[0], e.b[0], u / e.L),
       z = mix(e.a[1], e.b[1], u / e.L),
-      h = fl0 / 2,
+      h = doorH / 2,
       A = Math.atan2(e.N[0], e.N[1]),
       y = G + (monument ? 0.05 : 0.012) + h,
       o = { stage: 7, order: -1 + i * 0.1 },
       dc = clayify(paint?.door?.color) || rng(place.id + 'd').pick(PAL.door),
       ar = old;
-    taken.push({ e, u, w: w + 0.035, y: G + fl0 + 0.05 });
+    taken.push({ e, u, w: w + 0.035, y: G + doorH + 0.05 });
     const b = [-w - 0.04, -h - 0.03, -0.035, w + 0.04, h + 0.04, 0.05];
     add(
       'frame',
@@ -1586,11 +1701,11 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
         'step',
         put(
           shape(
-            'st',
+            'st' + w,
             (x, y, z) =>
               Math.min(rbox(x, y + 0.004, z, w + 0.028, 0.009, 0.03, 0.006), rbox(x, y - 0.008, z, w + 0.016, 0.008, 0.019, 0.006)) +
               lumps(x, y, z) * 0.6,
-            [-0.08, -0.03, -0.05, 0.08, 0.03, 0.05],
+            [-Math.max(0.08, w + 0.04), -0.03, -0.05, Math.max(0.08, w + 0.04), 0.03, 0.05],
             0.0075,
           ),
           [x + e.N[0] * 0.026, G + 0.006, z + e.N[1] * 0.026],
@@ -2056,6 +2171,12 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       guess,
     });
   let wins = 0;
+  if (scan)
+    vols.forEach((v, i) => v.scan && props(v, { add, mesh, trim: PAL.trim, topAt: (x, z) => Math.max(G, ...vols.filter((u) => u !== v && !u.scan?.floats).map((u) => u.top(x, z))), st: { stage: 5, order: i } }));
+  if (scan) {
+    const hung = { G, S, trim: PAL.trim, windowAt, topAt, blocked: (x, z) => nb.some((q) => inside(q.polys, x, z)), doors: spots.map((s) => ({ x: s.x, z: s.z, w: doorW + 0.006 })) };
+    if (vols.reduce((sum, v) => sum + (v.scan ? dress(v, v.look, hung) : 0), 0)) guess.push('Windows: how many, and their style');
+  }
   if (!look && !plain)
     for (const v of vols) {
       if (v.tiny || kiosk || (crafted && place.hand === 'needle')) continue;
@@ -2316,6 +2437,29 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       const far = z - bz + ((x - bx) * N[0]) / Math.max(N[1], 0.3);
       return far > -0.02 && far < Math.max(0.12, (G + ts - y) * 1.9) && Math.abs(x - bx) < w / 2 + ts * 0.32;
     });
+  // A measured school has the flag of its look card: beside its door, on open ground. A door in a court between two wings has no
+  // room beside it. The flag then stands on the nearest open ground around that door, rather toward the first view than behind
+  if (scan && styled?.garden?.includes('flag') && spots.length) {
+    const { x, z, e } = spots[0],
+      play = [...fields, ...playgrounds].map((a) => new Field([inUnits(a)], 0.012, 0.06, 0.014)),
+      open = (p, q) =>
+        hyp(p, q) < 0.88 &&
+        vols.every((v) => v.f.at(p, q) > 0.06) &&
+        !nb.some((b) => inside(b.polys, p, q)) &&
+        roadAt(p, q) > 0.035 &&
+        !screens(p, q) &&
+        !play.some((f) => f.at(p, q) < 0.05),
+      tries = [];
+    for (let out = 0.09; out < 0.32; out += 0.05) for (const side of [0.14, -0.14, 0.21, -0.21, 0.28, -0.28]) tries.push([out + 0.5 * Math.abs(side), x + e.N[0] * out - e.N[1] * side, z + e.N[1] * out + e.N[0] * side]);
+    for (let far = 0.15; far < 0.5; far += 0.05)
+      for (let a = 0; a < 12; a++) tries.push([1 + far - 0.1 * Math.cos((a * Math.PI) / 6), x + far * Math.sin((a * Math.PI) / 6), z + far * Math.cos((a * Math.PI) / 6)]);
+    const spot = tries.sort((p, q) => p[0] - q[0]).find((p) => open(p[1], p[2]));
+    if (spot) {
+      flagAt({ add, put, shape, PAL, G }, spot[1], spot[2], Math.atan2(e.N[0], e.N[1]));
+      spotsT.push([spot[1], spot[2]]);
+      guess.push('The flag');
+    }
+  }
   for (const p of place.points)
     if (p.kind === 'tree') {
       const [x, z] = T([p.x, p.y]);
@@ -2331,7 +2475,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       tree(x, z, ts * rand.range(0.85, 1.12), /needle/.test(p.tags.leaf_type || ''), { stage: 8, order: 3 + spotsT.length * 0.1 });
       mapped++;
     }
-  if (mapped) real.push(`${mapped} tree${mapped > 1 ? 's' : ''}`);
+  if (mapped) (scan ? laser : real).push(`${mapped} tree${mapped > 1 ? 's' : ''}`);
   const carF = cars.length ? lineF(cars) : null;
   const okTree = (x, z, d) =>
     clear(x, z, d) &&
@@ -2768,6 +2912,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   }
   if (!(crafted && place.hand)) real.unshift('The building outline');
   if (tags.start_date) real.push(`The year it was built, ${tags.start_date}`);
+  if (scan?.from?.year) laser.push(`The year of the flight, ${scan.from.year}`);
   if (crafted && place.facts) {
     real.splice(0, real.length, ...place.facts.real);
     guess.splice(0, guess.length, ...guess.filter((t) => /Proportions|people|cars/.test(t)), ...place.facts.guess);
@@ -2778,6 +2923,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     real: [...new Set(real)],
     guess: [...new Set(guess)],
     hand,
+    laser,
     info: { lat: place.lat, lon: place.lon, radius: R, type, scale: S * R },
   };
 }

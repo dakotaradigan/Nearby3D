@@ -13,6 +13,8 @@ After a change in `frontend/lib/clay/maker`, run `npm run build:clay`. A test fa
 
 `npm run build:world` makes `world.js` and `towns.js` in `frontend/lib/clay` again, with the coasts and the town names.
 
+`npm run build:scans` makes `surveys.js` in `frontend/lib/clay` again: the outlines of the public laser surveys of the USA, which the [reader of scans](clay.md#real-shapes-from-laser-scans) uses to find the survey for a position. It needs network access. The stores get new surveys a few times a year, and an old list only misses those.
+
 `npm run check:live` checks four public-location queries for the [map shapes](integration.md) through lookup, mesh generation, and GLB parsing. It needs network access to the configured map providers.
 
 ## Put the demo on a website

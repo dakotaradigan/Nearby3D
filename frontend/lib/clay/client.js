@@ -1,5 +1,5 @@
 // Talks to the maker. In a browser it runs in workers, which stop when they have had nothing to do for a while.
-// One molds and one reads the map, so the map still answers while the clay is being worked.
+// One molds and one reads the map, so the map still answers while the clay is being worked. A third one reads laser scans, for a page that asks for them.
 const desks = {};
 
 function open(code, desk) {
@@ -25,6 +25,7 @@ function open(code, desk) {
         const job = jobs.get(data.id);
         if (!job) return;
         if (data.shape) return job.onShape(data.shape);
+        if (data.note) return job.onNote(data.note);
         jobs.delete(data.id);
         rest();
         if (data.error) job.no(Object.assign(new Error(data.error.message), { code: data.error.code }));
@@ -38,11 +39,11 @@ function open(code, desk) {
         close();
       };
     }),
-    ask(request, signal, onShape = () => {}) {
+    ask(request, signal, onShape = () => {}, onNote = () => {}) {
       const id = ++ids;
       clearTimeout(idle);
       return new Promise((ok, no) => {
-        jobs.set(id, { ok, no, onShape });
+        jobs.set(id, { ok, no, onShape, onNote });
         worker.postMessage({ id, ...request });
         signal?.addEventListener(
           'abort',
@@ -71,17 +72,25 @@ const here = {
   },
 };
 
+/** The reader of laser scans unpacks millions of points. It runs in a worker or not at all: a page must never stand still for it. */
+const nowhere = {
+  ask: async () => {
+    throw Object.assign(new Error('Laser scans need a browser that can start a worker on this page.'), { code: 'no-worker' });
+  },
+};
+
 async function maker(desk) {
-  if (typeof Worker !== 'function' || typeof document === 'undefined') return here;
-  desks[desk] ||= import('./built/worker.js').then(({ default: code }) => {
+  const other = desk === 'scan' ? nowhere : here;
+  if (typeof Worker !== 'function' || typeof document === 'undefined') return other;
+  desks[desk] ||= (desk === 'scan' ? import('./built/scan.js') : import('./built/worker.js')).then(({ default: code }) => {
     try {
       const it = open(code, desk);
       return it.up.then(
         () => it,
-        () => here,
+        () => other,
       );
     } catch {
-      return here;
+      return other;
     }
   });
   return desks[desk];
@@ -90,10 +99,13 @@ async function maker(desk) {
 /** The maker runs in a worker that has no address of its own, so a path must become a full address first. */
 export const address = (tiles) => tiles && (typeof document === 'undefined' ? String(tiles) : new URL(tiles, document.baseURI).href);
 
-/** @param request { mold }, { find }, { collect }, { locate }, { signs } or { street }. @returns a promise of the result. For a mold it is the soft light, and `onShape` gets the clay before that. */
-export async function ask(request, signal, onShape) {
+/**
+ * @param request { mold }, { find }, { collect }, { locate }, { signs }, { street } or { scan }.
+ * @returns a promise of the result. For a mold it is the soft light, and `onShape` gets the clay before that. A scan tells `onNote` how far it is.
+ */
+export async function ask(request, signal, onShape, onNote) {
   signal?.throwIfAborted();
-  const m = await maker(request.mold ? 'clay' : 'map');
+  const m = await maker(request.mold ? 'clay' : request.scan ? 'scan' : 'map');
   signal?.throwIfAborted();
-  return m.ask(request, signal, onShape);
+  return m.ask(request, signal, onShape, onNote);
 }

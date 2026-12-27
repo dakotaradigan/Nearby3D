@@ -14,6 +14,11 @@ const MAP_CREDIT = [
   { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' },
   { text: 'Overture Maps', url: 'https://docs.overturemaps.org/attribution/' },
 ];
+// who flew the laser surveys (see ../scan.js)
+const SCAN_CREDIT = {
+  USGS: { text: 'USGS 3D Elevation Program', url: 'https://www.usgs.gov/3d-elevation-program' },
+  NOAA: { text: 'NOAA Digital Coast', url: 'https://coast.noaa.gov/digitalcoast/' },
+};
 export const fault = (code, message) => Object.assign(new Error(message), { code });
 
 // the letters on the base, in the form that build.js reads
@@ -179,21 +184,48 @@ const keepsShape = ({ parts, tags }, look) =>
 export async function mold(order, onShape = () => {}, light = (mesh, paper, rays) => [shade(mesh, paper, { rays })]) {
   const place = order.place || (await collect(order));
   if (!Array.isArray(place.target?.[0]?.[0]) || !(place.radius > 0)) throw fault('place', 'This place has no building outline.');
+  if (!place.scan) return work(order, place, onShape, light);
+  // A laser scan is new ground for the maker. A scan that it cannot build must never cost a person their place: then the map gives the shape, as before
+  let stands = false;
+  try {
+    return await work(
+      order,
+      place,
+      (shape) => {
+        stands = true;
+        onShape(shape);
+      },
+      light,
+    );
+  } catch (e) {
+    if (stands || e.code) throw e;
+    const { scan, ...plain } = place,
+      told = (made) => ({ ...made, info: { ...made.info, unbuilt: String(e?.message || e) } });
+    return told(await work(order, plain, (shape) => onShape(told(shape)), light));
+  }
+}
+async function work(order, place, onShape, light) {
   const own = order.look && typeof order.look === 'object' ? order.look : null,
     guess = fromMap(place, own?.type),
     // what is not in `look` stays as the map has it
     look = own ? clean({ ...merge(guess, own, (own.floors || own.front) && { front: rows(Array.isArray(own.front) && own.front.length ? own.front : guess.front, own.floors || guess.floors) }), from: 'person' }) : guess,
     // a landmark that the map draws piece by piece needs no guess: the maker builds its parts as they are
     // nor does a shape that no look card can describe: a stadium bowl, or a building that is all roof
-    free = !place.crafted && (arena(place) || allRoof(place.tags)),
+    // nor does a shape that a laser measured from the air (see ../scan.js)
+    scanned = !place.crafted && place.scan?.parts?.length > 0,
+    unusual = !place.crafted && (arena(place) || allRoof(place.tags)),
+    free = scanned || unusual,
     asMapped = !!(place.crafted || place.parts.length > 1 || free) && (!own || free || keepsShape(place, own)),
+    // A measured building keeps the look that it has without the scan: its colors, its walls of brick or siding, its kind of windows.
+    // So only the shape changes when the scan arrives. A building that the map draws piece by piece has no look card to keep
+    style = scanned && !unusual && place.parts.length < 2 ? look : null,
     picked = backdrop(look, place.id),
     paper = hex(order.paper) || hex(place.paper) || picked.paper,
     base = hex(order.base) || hex(place.base) || picked.slab,
     // the base of a home shows only the number, like the plate at the door. A picture of it does not tell the street
     plate = look.type === 'house' && place.address && place.name === place.address ? place.number : undefined,
     name = short(order.name ?? plate ?? place.name ?? place.tags.name ?? '');
-  const made = build(place, { name, font: bagel(), slab: base, look: asMapped ? null : look, paint: asMapped ? own : null }),
+  const made = build(place, { name, font: bagel(), slab: base, look: asMapped ? null : look, paint: asMapped ? own : null, style }),
     mesh = await join(made).catch((e) => {
       if (/WebAssembly/.test(e.message))
         throw fault('blocked', "The page's security policy blocks WebAssembly. Add 'wasm-unsafe-eval' to its script-src.");
@@ -206,8 +238,8 @@ export async function mold(order, onShape = () => {}, light = (mesh, paper, rays
       place,
       look,
       mapped: asMapped,
-      credit: place.credit || MAP_CREDIT,
-      facts: { fromMap: made.real, guessed: made.guess, byHand: made.hand },
+      credit: [...(place.credit || MAP_CREDIT), ...(scanned ? [SCAN_CREDIT[place.scan.from?.store]].filter(Boolean) : [])],
+      facts: { fromMap: made.real, guessed: made.guess, byHand: made.hand, measured: made.laser },
     };
   onShape({ mesh, info });
   return { mesh, info, light: soften(mesh, await light(mesh, paper, order.rays || 22)) };
