@@ -16,7 +16,7 @@ function open(code, desk) {
   };
   const rest = () => {
     clearTimeout(idle);
-    if (!jobs.size) idle = setTimeout(close, 30000);
+    if (!jobs.size) idle = setTimeout(close, desk === 'map' ? 120000 : 30000); // the map has read its tables of contents, and the others hold more memory
   };
   return {
     up: new Promise((ok, no) => {
@@ -103,7 +103,7 @@ export const wake = () => void maker('clay');
 export const address = (tiles) => tiles && (typeof document === 'undefined' ? String(tiles) : new URL(tiles, document.baseURI).href);
 
 /**
- * @param request { mold }, { find }, { collect }, { locate }, { nearby }, { signs }, { street } or { scan }.
+ * @param request { mold }, { find }, { collect }, { locate }, { nearby }, { ready }, { signs }, { street } or { scan }.
  * @returns a promise of the result. For a mold it is the soft light, and `onShape` gets the clay before that. A scan tells `onNote` how far it is.
  */
 export async function ask(request, signal, onShape, onNote) {

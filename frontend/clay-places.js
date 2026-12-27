@@ -1,5 +1,5 @@
 /* The example app's home page: a clay map of the world, and the building that you pick on it. It uses only the package's public functions. */
-import { createClayMap, createClayPlace, findPlaces, findTowns, prepareClay, SIGNS, VERSION } from "./lib/clay/index.js";
+import { createClayMap, createClayPlace, findPlaces, findTowns, prepareClay, prepareClayMap, SIGNS, VERSION } from "./lib/clay/index.js";
 import { annankatu24, dicksDriveIn, helsinginPystygrilli, helsinkiCathedral, pikePlaceMarket, smithTower, spaceNeedle } from "./lib/clay/places.js";
 import { drawFront, FRONTS, FRONT_PARTS } from "./clay-fronts.js";
 import { createLocationTracker, isLocationSupported } from "./lib/location.js";
@@ -97,6 +97,7 @@ function onState({ status, message, error, reason, detail }) {
     return;
   }
   if (status !== "ready") return;
+  if (!map) prepareClayMap(); // the next step is probably "Make my building"
   if (document.body.className === "stopped") label();
   $("hint").className = "on";
 }
@@ -190,7 +191,7 @@ function onMap({ status, message, position, buildings, chosen, shop }) {
   $("ask").textContent = found ? "Found it" : "Where are you?";
   if (found) drawChoices();
   // most people say yes, so mold it while they look at the card. With ?scan a place waits for its scan first
-  if (found && !SCAN && !navigator.connection?.saveData) prepareClay(wanted(spot));
+  if ((found || status === "looking") && chosen && !SCAN && !navigator.connection?.saveData) prepareClay(wanted(spot));
   if (first) $("is").focus({ preventScroll: true });
 }
 /** What "Yes, make it in clay" asks for. An address is only the title: the maker puts no more than the number on the base of a home. */

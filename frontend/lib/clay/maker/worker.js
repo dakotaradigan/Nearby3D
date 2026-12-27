@@ -1,7 +1,7 @@
 // Runs the maker away from the page, so the page stays smooth. Built into one string (see scripts/build-clay.mjs).
-import { collect, draft, find, jobsOf, lamp, locate, mold, nearby, shapeJob, signs, street } from './engine.js';
+import { collect, draft, find, jobsOf, lamp, locate, mold, nearby, ready, shapeJob, signs, street } from './engine.js';
 
-const MAP = { find, collect, locate, nearby, signs, street };
+const MAP = { find, collect, locate, nearby, ready, signs, street };
 
 // ---------- helpers ----------
 // More copies of this worker share the work. If a browser refuses them, or one of them stops, this worker does all of it.

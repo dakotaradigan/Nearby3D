@@ -21,7 +21,28 @@ const segDist = (x, y, a, b) => {
     t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1)));
   return hyp(x - a[0] - t * dx, y - a[1] - t * dy);
 };
-export const edgeDist = (rings, x, y) => Math.min(...rings.flatMap((r) => r.map((a, i) => segDist(x, y, a, r[(i + 1) % r.length]))));
+/** How far a point is from the closest edge. A city center asks this a million times, so it takes the root only once. */
+export const edgeDist = (rings, x, y) => {
+  let least = Infinity,
+    u = Infinity,
+    v = 0;
+  for (const r of rings)
+    for (let i = 0, a = r[r.length - 1]; i < r.length; a = r[i++]) {
+      const b = r[i],
+        dx = b[0] - a[0],
+        dy = b[1] - a[1],
+        t = Math.max(0, Math.min(1, ((x - a[0]) * dx + (y - a[1]) * dy) / (dx * dx + dy * dy || 1))),
+        p = x - a[0] - t * dx,
+        q = y - a[1] - t * dy,
+        d = p * p + q * q;
+      if (d < least) {
+        least = d;
+        u = p;
+        v = q;
+      }
+    }
+  return hyp(u, v);
+};
 
 // vector tiles store all rings of a feature in one list: outer rings first, each followed by its holes
 function polygons(geom) {
@@ -161,10 +182,30 @@ function middle(polys) {
   return [x / (3 * a), y / (3 * a)];
 }
 
+const boxes = new WeakMap();
+/** The box around a building: west, south, east, north. */
+function boxOf(building) {
+  if (!boxes.has(building)) {
+    const box = [Infinity, Infinity, -Infinity, -Infinity];
+    for (const polys of [building.polys, building.yard || []])
+      for (const [ring] of polys)
+        for (const [x, y] of ring) {
+          box[0] = Math.min(box[0], x);
+          box[1] = Math.min(box[1], y);
+          box[2] = Math.max(box[2], x);
+          box[3] = Math.max(box[3], y);
+        }
+    boxes.set(building, box);
+  }
+  return boxes.get(building);
+}
 /** The building that a point belongs to: the one around it, or else the closest one within `reach` metres. */
 export function homeOf([x, y], buildings, reach) {
   let home = null;
   for (const building of buildings) {
+    const [west, south, east, north] = boxOf(building),
+      far = home ? home.distance : reach;
+    if (west - x > far || x - east > far || south - y > far || y - north > far) continue; // most of them
     const { polys, yard = polys } = building,
       distance = yard.some((p) => inPoly(p, x, y)) ? 0 : Math.min(...polys.map((p) => edgeDist(p, x, y)));
     if (distance < (home ? home.distance : reach)) home = { building, distance };

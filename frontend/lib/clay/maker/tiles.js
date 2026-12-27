@@ -93,6 +93,7 @@ export function overture(base) {
   };
   const tile = (theme, x, y, z) => once(tiles, `${theme}/${z}/${x}/${y}`, () => read(theme, x, y, z));
   return {
+    ready: () => Promise.all(Object.keys(ZOOM).map((theme) => file(theme).getHeader())).then(() => true),
     layer: (theme, x, y, name, z = ZOOM[theme]) =>
       once(layers, `${theme}/${z}/${x}/${y}/${name}`, () =>
         theme === 'places' ? read(theme, x, y, z).then(decodePlaces) : tile(theme, x, y, z).then((d) => decode(d, name)),

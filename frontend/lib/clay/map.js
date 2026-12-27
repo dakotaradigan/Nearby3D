@@ -1,5 +1,5 @@
 // The "Where are you?" map: the whole world in clay colors, down to the outline of each building. See docs/clay.md.
-import { address, ask } from './client.js';
+import { address, ask, wake } from './client.js';
 import { SIGNS } from './signs.js';
 
 const COLOR = {
@@ -94,6 +94,12 @@ const readSmaller = () =>
     ({ default: towns }) => readTowns(towns),
     () => ((smaller = null), []),
   ));
+
+/** Load what a map needs before a person opens one: the coasts and the towns, and where the newest streets are. */
+export async function prepareClayMap({ tiles } = {}) {
+  // a map that does not load says so when a person opens it
+  await Promise.allSettled([readWorld(), ask({ ready: { tiles: address(tiles) } })]);
+}
 
 /** Towns whose name starts with `text`, or has a word that does, largest first. */
 export async function findTowns(text, { limit = 6 } = {}) {
@@ -294,7 +300,7 @@ export async function createClayMap({
     flight = {
       landed,
       start: performance.now(),
-      time: clamp(length * 330, 350, 2800),
+      time: clamp(length * 130, 250, 1100),
       goal: [x, y, to],
       at(t) {
         const s = t * length;
@@ -665,33 +671,42 @@ export async function createClayMap({
     onState({ status: 'looking', message: 'Looking for the closest building.', ...found() });
     const arrived = go({ latitude, longitude, across: 220 });
     let result;
+    wake(); // the person may want this building in clay
     try {
       result = await ask({ find: { ...where, addresses: true } }, listeners.signal);
     } catch (error) {
       if (mine === turn && !over) onState({ status: 'error', message: 'The map did not answer. Try again.', error, ...found() });
       return null;
     }
+    if (mine !== turn || over) return null;
+    const buildings = likely(result.buildings);
+    let shops;
+    if (buildings.length) {
+      // the card comes when the map has landed. An app can already get ready for the building, and the shops are on their way
+      onState({ status: 'looking', message: 'Looking for the closest building.', position: here, buildings, chosen: buildings[0], shop });
+      shops = ask({ find: { ...where, shops: true } }, listeners.signal).then(
+        ({ buildings }) => buildings,
+        () => [],
+      );
+    }
     await arrived;
     if (mine !== turn || over) return null;
-    near = likely(result.buildings);
+    near = buildings;
     if (near.length) {
       // close enough to see all three, and far enough to see the street
       const reach = Math.max(18, ...near.map((b) => b.distance + Math.sqrt(b.area)));
       go({ latitude, longitude, across: clamp(reach * 2.8, 100, 260) });
       const message = accuracy > 25 ? 'Your phone is not sure where you are. Check the building.' : 'Tap another building if this one is wrong.';
       onState({ status: 'found', message, ...found() });
-      lookInside(where, mine, message, name);
+      lookInside(shops, where, mine, message, name);
     } else {
       onState({ status: 'empty', message: 'There is no building within 120 meters. Tap closer to one.', ...found() });
     }
     return { sure: result.sure, buildings: near };
   }
   /** Which shops and other places are in these buildings? This takes longer, because a city center has thousands. */
-  async function lookInside(where, mine, message, name) {
-    const list = await ask({ find: { ...where, shops: true } }, listeners.signal).then(
-      ({ buildings }) => buildings,
-      () => [],
-    );
+  async function lookInside(shops, where, mine, message, name) {
+    const list = await shops;
     if (mine !== turn || over) return;
     const know = (b) => {
         const { name = b.name, shops = null } = list.find(({ id }) => id === b.id) || {};

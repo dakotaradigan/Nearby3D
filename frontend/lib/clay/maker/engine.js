@@ -9,7 +9,7 @@ import { shade } from './light.js';
 import { closest, gather, mapTags } from './place.js';
 import { boards as boardsOf, inside, known, signs as signsOf, written } from './shops.js';
 import { draw } from './street.js';
-import { newest, overture } from './tiles.js';
+import { around, newest, overture } from './tiles.js';
 
 const MAP_CREDIT = [
   { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' },
@@ -101,6 +101,13 @@ function named(b, shops = [], picked) {
 /** The buildings around a position, best guess first. With `shops`, also the shops and other places inside each one. With `addresses`, also its house number and street. */
 export const find = (where) =>
   onMap(async () => {
+    // ask for the list of addresses now, and read it when the buildings are known. It stays in memory
+    if (where.addresses) {
+      const at = spot(where);
+      source(where.tiles)
+        .then((map) => around(map, ...at, 130, { addresses: ['address'] }))
+        .catch(() => {});
+    }
     const { map, lat, lon, list, sure } = await lookup(where),
       [shops, homes] = await Promise.all([
         where.shops && inside(map, lat, lon, 130, list),
@@ -151,6 +158,9 @@ export const collect = (where) =>
       credit: MAP_CREDIT,
     };
   });
+
+/** Find the map and read its tables of contents, so that the first question gets a quick answer. */
+export const ready = ({ tiles } = {}) => onMap(async () => (await source(tiles)).ready?.());
 
 /** Where a house number is on a street, near a position. */
 export const locate = (where) =>
