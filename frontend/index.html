@@ -3,23 +3,23 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="description" content="Find any building in the world on a clay map, and turn it into a little clay memento that you can spin.">
+  <meta name="description" content="Find any building, bridge, or landmark in the world on a clay map, and turn it into a little clay memento that you can spin.">
   <!-- For hosts that send no headers of their own, such as GitHub Pages. Keep it the same as the policy in scripts/serve-demo.mjs. -->
   <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-wKRSYA+tCuy3rch5zJ6luavB97o5/s3VfK/3Mcu5b1U=' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com https://photon.komoot.io https://usgs-lidar-public.s3.us-west-2.amazonaws.com https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com; font-src 'self'; object-src 'none'; base-uri 'self'">
   <meta name="referrer" content="no-referrer">
-  <title>Nearby3D · Any building in clay</title>
+  <title>Nearby3D · Any place in clay</title>
   <link rel="stylesheet" href="./clay-places.css">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/loaders/GLTFLoader.js":"./vendor/three/GLTFLoader.js"}}</script>
 </head>
 <body class="molding">
 <main id="clay">
   <div id="view" class="fill"></div>
-  <header id="title"><h1 id="name">Any building in clay</h1><p id="line" role="status">Warming up the clay.</p><div class="slide" id="shops" role="list" aria-label="In this building" hidden></div></header>
+  <header id="title"><h1 id="name">Any place in clay</h1><p id="line" role="status">Warming up the clay.</p><div class="slide" id="shops" role="list" aria-label="In this building" hidden></div></header>
   <footer id="foot">
     <p id="hint">Drag to spin. Tap to press the clay.</p>
     <div class="slide" id="picks" role="group" aria-label="Ready-made places"></div>
     <div class="row" id="after"><button class="pill" id="wrong" type="button">Make it match</button><button class="pill" id="picture" type="button">Share a picture</button></div>
-    <button class="pill main" id="mine" type="button">Make my building</button>
+    <button class="pill main" id="mine" type="button">Make a place near me</button>
     <button class="pill main" id="reload" type="button">Load the page again</button>
     <small><button id="real" type="button">What is real?</button> <span id="credit"></span> <span class="version"></span></small>
   </footer>
@@ -36,13 +36,13 @@
 </main>
 <section id="find" aria-labelledby="ask" hidden>
   <div id="street" class="fill"></div>
-  <header id="asking"><h1 id="ask">Where are you?</h1><p id="askline" role="status">Use your location, type a place, or tap the map.</p>
-    <div id="search"><input id="town" type="search" placeholder="School, address, or town" aria-label="School, address, or town" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search"><div id="towns" role="group" aria-label="Places" hidden></div></div>
+  <header id="asking"><h1 id="ask">Where are you?</h1><p id="askline" role="status">Use your location, type a place, or tap the map. A star is a famous landmark.</p>
+    <div id="search"><input id="town" type="search" placeholder="School, address, or landmark" aria-label="School, address, landmark, or town" autocomplete="off" autocapitalize="words" spellcheck="false" enterkeyhint="search"><div id="towns" role="group" aria-label="Places" hidden></div></div>
   </header>
   <div id="zoom"><button id="in" type="button" aria-label="Zoom in">+</button><button id="out" type="button" aria-label="Zoom out">−</button><button id="globe" type="button" aria-label="Show the whole world"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M3 12h18M12 3c5 5 5 13 0 18M12 3c-5 5-5 13 0 18"/></svg></button></div>
   <footer id="findfoot">
     <div class="row" id="start"><button class="pill main" id="gps" type="button">Use my location</button><button class="pill" id="back" type="button">Back to the clay</button></div>
-    <section class="sheet" id="card" aria-labelledby="is" hidden><h2 id="is" tabindex="-1">Is it this one?</h2><div id="who" role="group" aria-label="The closest buildings"></div>
+    <section class="sheet" id="card" aria-labelledby="is" hidden><h2 id="is" tabindex="-1">Is it this one?</h2><div id="who" role="group" aria-label="The closest places"></div>
       <div id="inside"><p id="insideline"></p><div class="slide" id="tags" role="group" aria-label="In this building"></div></div>
       <button class="pill main" id="take" type="button">Yes, make it in clay</button><button class="pill" id="again" type="button">Pick another spot</button></section>
     <small>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, <a href="https://www.geonames.org/">GeoNames</a> <span class="version"></span></small>

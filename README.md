@@ -6,6 +6,8 @@ Nearby3D puts small 3D places in your app. Drop a landmark into a social post, m
 
 <p>
   <img src="docs/images/space-needle.webp" alt="Clay Space Needle on a round green base with small trees and people" width="50%" align="top"
+  ><img src="docs/images/golden-gate-bridge.webp" alt="Clay Golden Gate Bridge in red over blue water with small sailing boats" width="50%" align="top"
+  ><img src="docs/images/statue-of-liberty.webp" alt="Clay Statue of Liberty in pale green on her stone base, with trees and water around it" width="50%" align="top"
   ><img src="docs/images/pike-place-market.webp" alt="Clay Pike Place Market with a green roof, a red sign, a clock, and striped awnings" width="50%" align="top"
   ><img src="docs/images/smith-tower.webp" alt="Clay Smith Tower with rows of windows and a green pyramid roof" width="50%" align="top"
   ><img src="docs/images/dicks-drive-in.webp" alt="Clay Dick's Drive-In with a large burger on its white and orange roof" width="50%" align="top"
@@ -14,9 +16,9 @@ Nearby3D puts small 3D places in your app. Drop a landmark into a social post, m
   ><img src="docs/images/helsingin-pystygrilli.webp" alt="Clay yellow snack stand with a hot dog on the roof, Helsingin Pystygrilli in Helsinki" width="33.33%" align="top">
 </p>
 
-These seven places are ready-made. You can also [mold any building, in any city](#mold-any-building).
+These nine places are ready-made. You can also [mold any building, in any city](#mold-any-building), and [bridges and landmarks](#bridges-and-landmarks).
 
-<sub>Map data for these pictures © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL). The four Seattle places also use City of Seattle data.</sub>
+<sub>Map data for these pictures © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright) (ODbL). The four Seattle places also use City of Seattle data. The bridge and the statue also use [Overture Maps](https://overturemaps.org/).</sub>
 
 ## Add a place
 
@@ -50,6 +52,16 @@ createClayPlace({ container: "#place", latitude: 48.8583, longitude: 2.2945 });
 <img src="docs/images/eiffel-tower.webp" alt="Clay Eiffel Tower on a round base with trees and street lamps" width="50%">
 
 <sub>Map data © [OpenStreetMap contributors](https://www.openstreetmap.org/copyright), [Overture Maps](https://overturemaps.org/).</sub>
+
+## Bridges and landmarks
+
+Not everything worth a memento is a building. A position on or close to a bridge gives the bridge, with its towers, arches, or cables, in its real place over the water:
+
+```js
+createClayPlace({ container: "#place", latitude: 40.7061, longitude: -73.9969 }); // Brooklyn Bridge
+```
+
+Twelve landmarks that are not buildings are shaped by hand: the Statue of Liberty, Christ the Redeemer, the Hollywood Sign, Mount Rushmore, Stonehenge, the Gateway Arch, the Washington Monument, the Great Sphinx, and four big wheels. See the [guide](docs/clay.md#bridges-and-landmarks) for what is real and what is a guess.
 
 ## Let people find their building
 
@@ -113,7 +125,7 @@ cd Nearby3D
 npm run dev
 ```
 
-Open `http://127.0.0.1:8090`. Tap **Make my building**, and find your street on the map.
+Open `http://127.0.0.1:8090`. Tap **Make a place near me**, and find your street on the map.
 
 ## Guides
 

@@ -1,11 +1,12 @@
 // Real places as little clay mementos. See docs/clay.md.
 import { address, ask } from './client.js';
 export { createClayMap, findTowns } from './map.js';
+export { findLandmarks, LANDMARKS } from './landmarks.js';
 export { findPlaces } from './search.js';
 export { SIGNS } from './signs.js';
 
 /** The version of this package. Show it where a person can see it, so a bug report tells which code ran. */
-export const VERSION = '0.14.0';
+export const VERSION = '0.15.0';
 
 /** Turn what a developer passes in into an order for the maker. */
 function order({ place, latitude, longitude, accuracy, heading, building, name, look, paper, base, tiles }) {
