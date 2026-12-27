@@ -2437,12 +2437,22 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       const far = z - bz + ((x - bx) * N[0]) / Math.max(N[1], 0.3);
       return far > -0.02 && far < Math.max(0.12, (G + ts - y) * 1.9) && Math.abs(x - bx) < w / 2 + ts * 0.32;
     });
-  // A measured school has the flag of its look card: beside its door, on open ground
+  // A measured school has the flag of its look card: beside its door, on open ground. A door in a court between two wings has no
+  // room beside it. The flag then stands on the nearest open ground around that door, rather toward the first view than behind
   if (scan && styled?.garden?.includes('flag') && spots.length) {
     const { x, z, e } = spots[0],
-      open = (p, q) => hyp(p, q) < 0.88 && vols.every((v) => v.f.at(p, q) > 0.06) && !nb.some((b) => inside(b.polys, p, q)) && roadAt(p, q) > 0.035 && !screens(p, q),
+      play = [...fields, ...playgrounds].map((a) => new Field([inUnits(a)], 0.012, 0.06, 0.014)),
+      open = (p, q) =>
+        hyp(p, q) < 0.88 &&
+        vols.every((v) => v.f.at(p, q) > 0.06) &&
+        !nb.some((b) => inside(b.polys, p, q)) &&
+        roadAt(p, q) > 0.035 &&
+        !screens(p, q) &&
+        !play.some((f) => f.at(p, q) < 0.05),
       tries = [];
     for (let out = 0.09; out < 0.32; out += 0.05) for (const side of [0.14, -0.14, 0.21, -0.21, 0.28, -0.28]) tries.push([out + 0.5 * Math.abs(side), x + e.N[0] * out - e.N[1] * side, z + e.N[1] * out + e.N[0] * side]);
+    for (let far = 0.15; far < 0.5; far += 0.05)
+      for (let a = 0; a < 12; a++) tries.push([1 + far - 0.1 * Math.cos((a * Math.PI) / 6), x + far * Math.sin((a * Math.PI) / 6), z + far * Math.cos((a * Math.PI) / 6)]);
     const spot = tries.sort((p, q) => p[0] - q[0]).find((p) => open(p[1], p[2]));
     if (spot) {
       flagAt({ add, put, shape, PAL, G }, spot[1], spot[2], Math.atan2(e.N[0], e.N[1]));
