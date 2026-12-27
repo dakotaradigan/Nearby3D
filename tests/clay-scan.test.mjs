@@ -8,7 +8,7 @@ import * as places from "nearby3d/places";
 import { build } from "../frontend/lib/clay/maker/build.js";
 import { agrees, calm, topOf } from "../frontend/lib/clay/maker/relief.js";
 import { chart, frame, MOST, projection, readSurvey, THIN } from "../frontend/lib/clay/maker/survey.js";
-import { inRegions, rankSurveys, readScan, surveysAt, unfit, unpackSurveys } from "../frontend/lib/clay/scan.js";
+import { inRegions, isTower, rankSurveys, readScan, surveysAt, unfit, unpackSurveys } from "../frontend/lib/clay/scan.js";
 import * as surveys from "../frontend/lib/clay/surveys.js";
 import worker from "../frontend/lib/clay/built/scan.js";
 import { mold } from "../frontend/lib/clay/built/maker.js";
@@ -54,6 +54,24 @@ test("the list of surveys covers the USA, and a place outside it loads nothing",
   assert.deepEqual(await readScan(places.helsinkiCathedral), { scan: null, why: "no-survey", tried: [], bytes: 0 });
 });
 
+test("a tower keeps the shape of the map, and a station with a clock tower or a wide hall does not count as one", () => {
+  // the ground of each is given by its outline, in metres
+  const at = (w, d, tags, parts = []) => ({ id: "x", tags, target: [box(w / 2, d / 2)], parts });
+  assert.equal(unfit(at(38, 38, { building: "office", height: "201" })), "tower", "an office tower of 201 m on 38 m");
+  assert.equal(unfit(at(70, 68, { building: "office", "building:levels": "4" }, [{ tags: { height: "286" } }, { tags: { height: "160" } }, { tags: {} }])), "tower", "the height of its tallest part counts");
+  assert.equal(unfit(at(25, 25, { building: "apartments", "building:levels": "20" })), "tower", "20 floors on 25 m, with no height on the map");
+  assert.equal(unfit(at(45, 45, { building: "train_station", height: "60" }, [{ tags: { height: "74" } }])), null, "a clock tower of 74 m on a station that is 45 m wide");
+  assert.equal(unfit(at(66, 66, { building: "public", height: "51.4" })), null, "a city hall that is wider than it is high");
+  assert.equal(unfit(at(20, 20, { building: "apartments", height: "45" })), null, "under 50 m");
+  assert.equal(unfit(at(14, 8, { building: "house", height: "8" })), null);
+  assert.equal(unfit({ ...at(38, 38, { height: "201" }), crafted: true }), "ready-made");
+  // a yard inside the outline is no ground
+  const ring = { id: "x", tags: { height: "60" }, target: [[...box(20, 20), [[-17, -17], [17, -17], [17, 17], [-17, 17]]]], parts: [] };
+  assert.equal(unfit(ring), "tower", "444 square metres of ground are 21 m wide");
+  // where the map has no height, the scan tells
+  assert.deepEqual([isTower(at(30, 30, {}), 120), isTower(at(30, 30, {}), 49), isTower(at(80, 80, {}), 120)], [true, false, false]);
+});
+
 test("a survey's name tells the year of its flight", () => {
   assert.equal(yearOf("WA_KingCo_1_2021"), 2021);
   assert.equal(yearOf("USGS_LPC_IL_4County_Cook_2017_LAS_2019"), 2017, "the flight, not the year when the files were made");
@@ -62,12 +80,15 @@ test("a survey's name tells the year of its flight", () => {
   assert.equal(yearOf("ARRA-CA_GoldenGate_2010"), 2010);
 });
 
-test("a place that the map draws in detail, or that was made by hand, gets no scan", () => {
+test("a place that the map draws in three or more parts, a stadium, or a place that was made by hand gets no scan", () => {
   const part = height => ({ id: "", tags: height ? { height } : {}, rings: box(2, 2) });
   assert.equal(unfit(home), null);
   assert.equal(unfit(places.spaceNeedle), "ready-made");
-  assert.equal(unfit({ ...home, parts: Array.from({ length: 10 }, () => part("30")) }), "detailed", "a tower of glass, or a stadium in parts");
-  assert.equal(unfit({ ...home, parts: [...Array.from({ length: 9 }, () => part("30")), ...Array.from({ length: 5 }, () => part())] }), null, "parts with no height tell little");
+  assert.equal(unfit({ ...home, parts: [part("30"), part("12"), part()] }), "detailed", "someone drew its shape by hand, in three parts");
+  assert.equal(unfit({ ...home, parts: Array.from({ length: 20 }, () => part()) }), "detailed", "a villa in twenty parts, with no heights on the map");
+  assert.equal(unfit({ ...home, parts: [part("30"), part()] }), null, "two parts tell little: a hospital tower that the map draws as two low blocks");
+  assert.equal(unfit({ ...home, tags: { ...home.tags, leisure: "stadium" } }), "stadium", "the maker has a bowl of seats for it");
+  assert.equal(unfit({ ...home, tags: { ...home.tags, leisure: "stadium" }, parts: Array.from({ length: 14 }, () => part("20")) }), "stadium");
 });
 
 // ---------- where a survey has its points ----------

@@ -88,10 +88,12 @@ async function show(options, { about, own = null, title, key = "" }) {
 }
 function onState({ status, message, error, reason, detail }) {
   if (error?.code === "webgl") stop(error);
+  // A place waits for its laser scan and is then molded one time. The line under the name says how far the reader is
+  if (SCAN && document.body.className === "molding" && /^(molding|measuring)$/.test(status)) $("line").textContent = status === "measuring" ? message : "Molding the clay.";
   if (/measur/.test(status)) {
     laser = { status, message, reason, detail: detail ?? laser?.detail };
-    // a change of colors is on its way to the table while the scan is read: the line under the name then waits for it
-    if (shown && view?.current && !document.body.className) label();
+    // a scan that came too late for the clay on the table: the line says so
+    if (status === "not-measured" && shown && view?.current && !document.body.className) label();
     return;
   }
   if (status !== "ready") return;
@@ -118,8 +120,10 @@ function label() {
   const from = current.facts.measured?.length ? `A laser from an airplane measured the shape. ${colors}`
     : !current.mapped ? `The map gave the shape and the place. ${shown.look.wall?.color ? "You gave the colors. The windows" : "The colors, windows"} and doors are a guess that you can fix.`
     : shown.look.wall?.color || guessed ? `The shape comes from the map. ${colors}` : "The shape and the colors come from the map.";
-  // the reader of scans says how far it is, and why a building kept the shape of the map
-  const reading = laser?.status === "measuring" ? laser.message : laser?.status === "not-measured" ? `${from} ${laser.message}` : from;
+  // A scan that was too slow for this model: the line says so and no more, because a person can make the building again. Every other
+  // reason why a building kept the shape of the map is in "What is real?". So the line stays as short as on the page without scans:
+  // a long one leaves less room for the clay
+  const reading = laser?.status === "not-measured" && /^(slow|late)$/.test(laser.reason) ? laser.message : from;
   $("name").textContent = shown.title || current.place.address || current.place.name || "Your building";
   $("line").textContent = shown.about || reading;
   const shops = [...current.shops].sort((a, b) => (b.name === shown.title) - (a.name === shown.title)), more = shops.length - 8;
@@ -520,7 +524,7 @@ $("real").onclick = () => {
   const { facts: { fromMap, guessed, byHand, measured = [] }, shops } = view.current, inside = shops.map(({ name, kind }) => `${name} (${kind.toLowerCase()})`);
   if (inside.length) inside.push("Shops move, so this list can be out of date.");
   $("laser").hidden = !SCAN;
-  $("laserline").textContent = SCAN && laser?.detail ? `For a bug report: ${laser.detail}` : "";
+  $("laserline").textContent = SCAN ? [laser?.status === "not-measured" ? `For this building: ${laser.message}` : "", laser?.detail ? `For a bug report: ${laser.detail}` : ""].filter(Boolean).join(" ") : "";
   $("lists").replaceChildren(...[["Measured by a laser from an airplane", measured], ["From the map", fromMap], ["In this building, from the map", inside], ["Made by hand", byHand], ["Guessed by the clay maker", guessed]].filter(([, list]) => list.length)
     .map(([title, list]) => el("section", {}, el("h3", { textContent: title }), el("ul", {}, ...list.map(textContent => el("li", { textContent }))))));
   $("facts").showModal();
