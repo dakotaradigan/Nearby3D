@@ -1,5 +1,5 @@
 /* The example app's home page: a clay map of the world, and the building that you pick on it. It uses only the package's public functions. */
-import { createClayMap, createClayPlace, findPlaces, findTowns, SIGNS, VERSION } from "./lib/clay/index.js";
+import { createClayMap, createClayPlace, findPlaces, findTowns, prepareClay, SIGNS, VERSION } from "./lib/clay/index.js";
 import { annankatu24, dicksDriveIn, helsinginPystygrilli, helsinkiCathedral, pikePlaceMarket, smithTower, spaceNeedle } from "./lib/clay/places.js";
 import { drawFront, FRONTS, FRONT_PARTS } from "./clay-fronts.js";
 import { createLocationTracker, isLocationSupported } from "./lib/location.js";
@@ -189,8 +189,12 @@ function onMap({ status, message, position, buildings, chosen, shop }) {
   $("start").hidden = $("search").hidden = found;
   $("ask").textContent = found ? "Found it" : "Where are you?";
   if (found) drawChoices();
+  // most people say yes, so mold it while they look at the card. With ?scan a place waits for its scan first
+  if (found && !SCAN && !navigator.connection?.saveData) prepareClay(wanted(spot));
   if (first) $("is").focus({ preventScroll: true });
 }
+/** What "Yes, make it in clay" asks for. An address is only the title: the maker puts no more than the number on the base of a home. */
+const wanted = ({ position, chosen, shop }) => ({ ...position, building: chosen.id, name: shop?.name || chosen.name || undefined });
 /** What people call a building: the shop that was tapped, its own name, or its address. */
 const nameOf = ({ name, address }, tapped) => tapped?.name || name || address || "";
 function drawChoices() {
@@ -325,11 +329,10 @@ $("in").onclick = () => map?.zoom(2);
 $("out").onclick = () => map?.zoom(1 / 2);
 $("globe").onclick = () => { reset(); map?.goHome(); };
 $("take").onclick = () => {
-  const { position, chosen, shop } = spot;
+  const { chosen, shop } = spot, options = wanted(spot);
   closeMap();
   reset();
-  // an address is only the title here: the maker puts no more than the number on the base of a home
-  show({ ...position, building: chosen.id, name: shop?.name || chosen.name || undefined }, { own: chosen.id, title: nameOf(chosen, shop) });
+  show(options, { own: chosen.id, title: nameOf(chosen, shop) });
   renew(); // a newer page molds it instead, if there is one
 };
 
