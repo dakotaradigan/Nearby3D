@@ -191,7 +191,7 @@ function onMap({ status, message, position, buildings, chosen, shop }) {
   $("ask").textContent = found ? "Found it" : "Where are you?";
   if (found) drawChoices();
   // most people say yes, so mold it while they look at the card. With ?scan a place waits for its scan first
-  if ((found || status === "looking") && chosen && !SCAN && !navigator.connection?.saveData) prepareClay(wanted(spot));
+  if (found && !SCAN && !navigator.connection?.saveData) prepareClay(wanted(spot));
   if (first) $("is").focus({ preventScroll: true });
 }
 /** What "Yes, make it in clay" asks for. An address is only the title: the maker puts no more than the number on the base of a home. */

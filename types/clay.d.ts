@@ -246,7 +246,7 @@ export function prepareClayMap(options?: { tiles?: string | URL }): Promise<void
 export function findBuildings(options: ClayPosition & { limit?: number; /** Also list what is inside each building. */ shops?: boolean; /** Also give the house number and street of each building. */ addresses?: boolean; signal?: AbortSignal }): Promise<{ sure: boolean; buildings: NearbyBuilding[] }>;
 
 export interface ClayMapState {
-  /** looking: the map is on its way. When `chosen` is there already, `prepareClay` can start with it. found: `buildings` has the closest ones. empty: no building is close. error: the map did not answer. */
+  /** looking: the map is on its way. found: `buildings` has the closest ones. empty: no building is close. error: the map did not answer. */
   status: "looking" | "found" | "empty" | "error";
   /** A short sentence to show to a person. */
   message: string;

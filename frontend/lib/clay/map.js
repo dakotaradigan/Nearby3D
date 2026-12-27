@@ -268,12 +268,12 @@ export async function createClayMap({
     draw();
   }
 
-  /** Stop where we are, because a hand took over or the next flight starts. */
-  const halt = () => {
-    flight?.landed();
+  /** Stop where we are: `down` when the flight has landed, or else because a hand took over or the next flight starts. */
+  const halt = (down = false) => {
+    flight?.landed(down);
     flight = null;
   };
-  /** Fly there: up, over, and down again (van Wijk and Nuij, "Smooth and efficient zooming and panning"). Resolves on landing. */
+  /** Fly there: up, over, and down again (van Wijk and Nuij, "Smooth and efficient zooming and panning"). Resolves on landing, with false when something stopped it. */
   async function fly(x, y, to) {
     opened = true;
     halt();
@@ -292,7 +292,8 @@ export async function createClayMap({
     if (calm.matches || !w || !Number.isFinite(length) || length < 0.01) {
       [cx, cy, k] = [x, y, to];
       fit();
-      return draw();
+      draw();
+      return true;
     }
     const [x0, y0] = [cx, cy];
     let landed;
@@ -386,7 +387,7 @@ export async function createClayMap({
       if (t < 1) draw();
       else {
         [cx, cy, k] = flight.goal;
-        halt();
+        halt(true);
         fit();
       }
     }
@@ -669,8 +670,10 @@ export async function createClayMap({
     chosen = 0;
     shop = tapped && { ...tapped, at: [0, 0] };
     onState({ status: 'looking', message: 'Looking for the closest building.', ...found() });
-    const arrived = go({ latitude, longitude, across: 220 });
-    let result;
+    const flown = go({ latitude, longitude, across: 220 });
+    let result,
+      down = false;
+    flown.then(() => (down = true));
     wake(); // the person may want this building in clay
     try {
       result = await ask({ find: { ...where, addresses: true } }, listeners.signal);
@@ -679,34 +682,27 @@ export async function createClayMap({
       return null;
     }
     if (mine !== turn || over) return null;
-    const buildings = likely(result.buildings);
-    let shops;
-    if (buildings.length) {
-      // the card comes when the map has landed. An app can already get ready for the building, and the shops are on their way
-      onState({ status: 'looking', message: 'Looking for the closest building.', position: here, buildings, chosen: buildings[0], shop });
-      shops = ask({ find: { ...where, shops: true } }, listeners.signal).then(
-        ({ buildings }) => buildings,
-        () => [],
-      );
-    }
-    await arrived;
-    if (mine !== turn || over) return null;
-    near = buildings;
+    near = likely(result.buildings);
     if (near.length) {
-      // close enough to see all three, and far enough to see the street
-      const reach = Math.max(18, ...near.map((b) => b.distance + Math.sqrt(b.area)));
-      go({ latitude, longitude, across: clamp(reach * 2.8, 100, 260) });
-      const message = accuracy > 25 ? 'Your phone is not sure where you are. Check the building.' : 'Tap another building if this one is wrong.';
+      const message = accuracy > 25 ? 'Your phone is not sure where you are. Check the building.' : 'Tap another building if this one is wrong.',
+        // close enough to see all three, and far enough to see the street
+        closer = () => go({ latitude, longitude, across: clamp(Math.max(18, ...near.map((b) => b.distance + Math.sqrt(b.area))) * 2.8, 100, 260) });
+      // no wait for the map: it lands behind the answer, and then it comes closer
+      if (down) closer();
+      else flown.then((landed) => landed && mine === turn && !over && closer());
       onState({ status: 'found', message, ...found() });
-      lookInside(shops, where, mine, message, name);
+      lookInside(where, mine, message, name);
     } else {
       onState({ status: 'empty', message: 'There is no building within 120 meters. Tap closer to one.', ...found() });
     }
     return { sure: result.sure, buildings: near };
   }
   /** Which shops and other places are in these buildings? This takes longer, because a city center has thousands. */
-  async function lookInside(shops, where, mine, message, name) {
-    const list = await shops;
+  async function lookInside(where, mine, message, name) {
+    const list = await ask({ find: { ...where, shops: true } }, listeners.signal).then(
+      ({ buildings }) => buildings,
+      () => [],
+    );
     if (mine !== turn || over) return;
     const know = (b) => {
         const { name = b.name, shops = null } = list.find(({ id }) => id === b.id) || {};
