@@ -23,6 +23,19 @@ const SCAN_CREDIT = {
 export const fault = (code, message) => Object.assign(new Error(message), { code });
 
 // the letters on the base, in the form that build.js reads
+const drawn = new Map(),
+  strokes = (letter, path) => {
+    if (!drawn.has(letter))
+      drawn.set(
+        letter,
+        [...path.matchAll(/([MLQCZ])([^MLQCZ]*)/g)].map(([, type, at]) => {
+          const n = at.split(' ').map(Number),
+            [x, y] = n.slice(-2);
+          return n.length > 2 ? { type, x1: n[0], y1: n[1], x2: n[2], y2: n[3], x, y } : { type, x, y };
+        }),
+      );
+    return drawn.get(letter);
+  };
 let font;
 const bagel = () =>
   (font ||= {
@@ -34,11 +47,9 @@ const bagel = () =>
           letter,
           index: letter in letters.letters ? 1 : 0,
           advanceWidth,
-          commands: [...path.matchAll(/([MLQCZ])([^MLQCZ]*)/g)].map(([, type, at]) => {
-            const n = at.split(' ').map(Number),
-              [x, y] = n.slice(-2);
-            return n.length > 2 ? { type, x1: n[0], y1: n[1], x2: n[2], y2: n[3], x, y } : { type, x, y };
-          }),
+          get commands() {
+            return strokes(letter, path);
+          },
         };
       }),
     getKerningValue: (a, b) => letters.kern[a.letter + b.letter] || 0,

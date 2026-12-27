@@ -629,8 +629,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
             : 'flat';
     const f = (v.f = new Field(v.polys, 0.007, 0.12, v.tiny ? 0.002 : 0.011));
     if (v.roof === 'dome' && v.under && !v.under.main && !v.tiny && v.y1 - v.y0 < 0.25) {
-      for (let i = 0; i < f.g.length; i++) f.g[i] -= 0.01;
-      f.min -= 0.01;
+      const { g, min } = f;
+      for (let i = 0; i < g.length; i++) g[i] -= 0.01;
+      f.min = min - 0.01;
     }
     // a roof as high as its building: a glass pyramid, a tent. It is all roof, so it keeps its full height
     const tent = !crafted && !v.shell && allRoof({ ...v.tags, height: v.H, min_height: v.min });

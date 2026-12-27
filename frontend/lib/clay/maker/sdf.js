@@ -196,7 +196,7 @@ const ROOM = 1 << 22,
   }),
   MEASURED = 1,
   CLEARED = 2,
-  SLACK = 0.5; // how much farther than needed a sample must be to clear the next one, in cells
+  SLACK = 1; // how much farther than needed a sample must be to clear the next one, in cells
 let grid = room(0),
   list = { at: new Float64Array(3 << 12), cells: new Int32Array(3 << 12) };
 const longer = (old) => {
@@ -356,6 +356,9 @@ function net(f, [x0, y0, z0, x1, y1, z1], h, lip) {
 
 /** Signed distance to a set of rings (even-odd), sampled on a grid and softened so corners look pressed, not cut. */
 export class Field {
+  #g = null;
+  #min = null;
+  #how;
   constructor(polys, h = 0.008, pad = 0.1, blur = 0.012, only = null) {
     const rings = polys.flat();
     let a = 1e9,
@@ -380,7 +383,27 @@ export class Field {
       });
     let ds = segs;
     if (only) ds = only.flatMap(([p, q]) => [...p, ...q]);
-    let g = (this.g = new Float32Array(nx * nz));
+    this.#how = { segs, ds, blur, signed: !only };
+  }
+  /** The samples. A field that nobody asks costs nothing: a helper shapes only a part of the clay. */
+  get g() {
+    return this.#g || this.#sample();
+  }
+  /** The lowest sample: how deep inside the outline a point can lie. */
+  get min() {
+    if (this.#min === null) {
+      this.#min = 1e9;
+      for (const v of this.g) if (v < this.#min) this.#min = v;
+    }
+    return this.#min;
+  }
+  set min(m) {
+    this.#min = m;
+  }
+  #sample() {
+    const { nx, nz, h } = this,
+      { segs, ds, blur, signed } = this.#how;
+    let g = new Float32Array(nx * nz);
     /** The square of the distance to edge `s`. */
     const far = (s, x, z) => {
       const dx = x - ds[s],
@@ -417,7 +440,7 @@ export class Field {
             g[j * nx + i] = Math.sqrt(m);
           }
       }
-    if (!only) {
+    if (signed) {
       const cross = new Float64Array(segs.length / 4);
       for (let j = 0; j < nz; j++) {
         // where the row crosses the outline. A sample with an odd number of crossings to its right is inside
@@ -454,10 +477,7 @@ export class Field {
             }
           g = o;
         }
-    this.g = g;
-    let m = 1e9;
-    for (const v of g) if (v < m) m = v;
-    this.min = m;
+    return (this.#g = g);
   }
   at(x, z) {
     let u = (x - this.x0) / this.h,
@@ -471,7 +491,7 @@ export class Field {
       a = U - i,
       b = W - j,
       n = j * this.nx + i,
-      g = this.g;
+      g = this.#g || this.#sample();
     return (g[n] * (1 - a) + g[n + 1] * a) * (1 - b) + (g[n + this.nx] * (1 - a) + g[n + this.nx + 1] * a) * b + o;
   }
   grad(x, z, e = 0.012) {

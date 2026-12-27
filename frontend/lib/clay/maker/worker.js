@@ -8,7 +8,7 @@ const MAP = { find, collect, locate, nearby, signs, street };
 let helpers = null,
   drafts = 0;
 function helper() {
-  const it = { worker: new Worker(self.location.href), onAnswer: null, dead: false };
+  const it = { worker: new Worker(self.location.href, { name: 'helper' }), onAnswer: null, dead: false };
   it.worker.onmessage = ({ data }) => data.answer && it.onAnswer?.(data);
   it.worker.onerror = (e) => {
     e.preventDefault();
@@ -161,4 +161,5 @@ onmessage = ({ data }) => {
   else if (data.mold) line = line.then(() => run(data));
   else run(data);
 };
+if (self.name === 'clay') hire(); // the helpers take a moment to start, so do not wait for the first order
 postMessage({ up: true });

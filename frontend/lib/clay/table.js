@@ -2,7 +2,9 @@
 import { Color, Raycaster, Vector2 } from 'three';
 import { ClayStage } from './stage.js';
 
-const FPS = 12; // clay moves in small steps, the camera glides
+const FPS = 12, // clay moves in small steps, the camera glides
+  PACE = 3.2, // the show is timed for a slow hand (see STAGES in stage.js) and plays this much faster: a place stands in about 2 seconds
+  SHOW_FPS = 24; // its steps are finer, because it goes by so fast
 const ease = (x) => ((x = Math.min(1, Math.max(0, x))), x * x * (3 - 2 * x));
 /** How high the camera stands at first. From lower, a tower looks tall, and the front of a home shows below its roof. */
 const eye = (m) => (m.top > 1.8 ? 0.25 : m.info.look?.type === 'house' ? 0.3 : 0.42);
@@ -33,7 +35,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
     coming = null,
     waiting = false, // the next place is still being molded
     warming = null,
-    skip = 0, // seconds of sculpting that a new version of the same place leaves out
+    skip = 0, // seconds of the show that a new version of the same place leaves out
     blend = null,
     poke = null,
     dents = 0,
@@ -188,10 +190,10 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
   function step(ms) {
     const now = performance.now(),
       dt = Math.min(0.05, (ms - last) / 1e3),
-      t = (now - t0) / 1e3,
+      t = ((now - t0) / 1e3) * PACE, // the time in the show
       beat = Math.floor((now / 1e3) * FPS),
       tick = beat !== lastStep,
-      st = Math.floor(t * FPS) / FPS;
+      st = (Math.floor(((now - t0) / 1e3) * SHOW_FPS) / SHOW_FPS) * PACE;
     lastStep = beat;
     if (phase === 'sculpt') {
       // a slow phone gets fewer pixels, not fewer frames
@@ -217,7 +219,7 @@ export function createTable(canvas, { animate = true, zoom: grab = false, margin
       U.uGone.value = Math.min(1, st / 0.42);
       U.uSlab.value = 1 - 0.7 * ease(st / 0.42);
       if (tick) U.uBoil.value = beat % 64;
-      stage.yaw += dt * 3 * Math.max(0, 1 - t * 2);
+      stage.yaw += dt * PACE * 3 * Math.max(0, 1 - t * 2);
       dirty = true;
       if (t > 0.5) {
         phase = 'lump';
