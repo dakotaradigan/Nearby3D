@@ -100,7 +100,7 @@ async function maker(desk) {
 export const address = (tiles) => tiles && (typeof document === 'undefined' ? String(tiles) : new URL(tiles, document.baseURI).href);
 
 /**
- * @param request { mold }, { find }, { collect }, { locate }, { signs }, { street } or { scan }.
+ * @param request { mold }, { find }, { collect }, { locate }, { nearby }, { signs }, { street } or { scan }.
  * @returns a promise of the result. For a mold it is the soft light, and `onShape` gets the clay before that. A scan tells `onNote` how far it is.
  */
 export async function ask(request, signal, onShape, onNote) {

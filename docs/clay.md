@@ -78,7 +78,23 @@ Close to the ground, the map shows shops and other places as small signs: a cup,
 
 `findTowns(text, { limit })` knows about 46,500 towns with 5,000 people or more. The list is part of the package, so the text goes to no server.
 
-`findPlaces(text, { latitude, longitude, limit, url, signal })` finds schools, shops, addresses, streets, and towns. Each result is `{ name, kind, area, latitude, longitude }`. It sends the text to [Photon](https://photon.komoot.io), a free search service without a key that uses OpenStreetMap. A `latitude` and `longitude` put places near there first, and go along rounded to about 1 km. Photon asks for a [reasonable number of requests](https://github.com/komoot/photon#demo-server) and promises no uptime. So call it when a person submits a search, not on each key, tell people where their words go, and pass the `url` of your own Photon server for a busy app. When the service knows the street but not the house number, the number comes from the open address list of the map.
+`findPlaces(text, { latitude, longitude, limit, url, typing, signal })` finds schools, shops, addresses, streets, and towns. Each result is `{ name, kind, area, latitude, longitude }`. It sends the text to [Photon](https://photon.komoot.io), a free search service without a key that uses OpenStreetMap. A `latitude` and `longitude` put places near there first, and go along rounded to about 1 km. Photon asks for a [reasonable number of requests](https://github.com/komoot/photon#demo-server) and promises no uptime. So tell people where their words go, and pass the `url` of your own Photon server for a busy app. When the service knows the street but not the house number, the number comes from the open address list of the map.
+
+For suggestions while a person types, pass `typing: true`. Then "400 Broad" is enough for "400 Broad Street, Seattle, WA". An address within 2 km of `latitude` and `longitude` comes from the open address list, and the text goes to no search service. The list covers most of the USA and many other countries, but not all of them. Other text goes to Photon as soon as it says enough: three letters of a name, or a house number and the start of a street. Wait for a pause in the typing, and stop the search before it:
+
+```js
+let pause, looking;
+input.oninput = () => {
+  clearTimeout(pause);
+  looking?.abort();
+  looking = new AbortController();
+  const { signal } = looking;
+  pause = setTimeout(async () => {
+    const places = await findPlaces(input.value, { ...middleOfTheMap, typing: true, signal }).catch(() => []);
+    if (!signal.aborted) showSuggestions(places);
+  }, 350);
+};
+```
 
 ## Shops in a building
 

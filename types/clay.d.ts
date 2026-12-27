@@ -321,7 +321,7 @@ export interface FoundPlace {
 
 /**
  * Schools, shops, addresses, streets, and towns by name, the best match first. This sends the text to a search service:
- * [Photon](https://photon.komoot.io), unless you pass your own `url`. Call it when a person submits a search, not on each key.
+ * [Photon](https://photon.komoot.io), unless you pass your own `url`. Call it when a person submits a search, or with `typing` when they pause.
  */
 export function findPlaces(text: string, options?: {
   /** Puts places near this position first. It is rounded to about 1 km. */
@@ -331,5 +331,10 @@ export function findPlaces(text: string, options?: {
   /** The `/api/` address of your own Photon server. */
   url?: string | URL;
   tiles?: string | URL;
+  /**
+   * The text may be unfinished: "400 Broad" finds 400 Broad Street. An address close to `latitude` and `longitude` comes from
+   * the open address list of the map, and its text goes to no search service. Text that says too little finds nothing.
+   */
+  typing?: boolean;
   signal?: AbortSignal;
 }): Promise<FoundPlace[]>;
