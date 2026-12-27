@@ -283,7 +283,23 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   // one color for all the seats of a stadium
   let seatColor;
   const seats = () => (seatColor ||= rand.pick(SEATS));
-  const add = (kind, lump, color, o = {}) => pieces.push({ kind, lump, color, gloss: 0, stage: 0, order: 0, ...o });
+  // nobody shapes the clay of a piece before it is asked for (see mesh in sdf.js)
+  const add = (kind, lump, color, o = {}) =>
+    pieces.push({
+      kind,
+      lump,
+      color,
+      gloss: 0,
+      stage: 0,
+      order: 0,
+      ...o,
+      get pos() {
+        return lump.pos;
+      },
+      get idx() {
+        return lump.idx;
+      },
+    });
   const cache = new Map(),
     shape = (key, f, b, h) => {
       if (!cache.has(key)) cache.set(key, mesh(f, b, h));

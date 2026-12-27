@@ -227,7 +227,7 @@ test("a logo stands in clay in its own colors, and an app can do without", async
     }
   }
   const station = lot({ building: "retail", height: "5" }, 24, 14, { name: "76", boards: [{ text: "76", sign: "fuel", logo: "76", main: true }, { text: "Starbucks", sign: "coffee", logo: "starbucks", at: [6, -7] }] });
-  const dark = ({ id }) => [{ light: new Float32Array(id.length * 3), flag: new Uint8Array(id.length) }]; // the light takes long and changes no color
+  const dark = { light: () => [] }; // no light: it changes no color
   const colors = async look => new Set((await mold({ place: station, look }, undefined, dark)).mesh.pieces.filter(piece => /sign|logo/.test(piece[7])).map(([color]) => color));
   const [real, letters, painted] = await Promise.all([undefined, { sign: { logo: false } }, { sign: { color: "#c96fa0" } }].map(colors));
   for (const [color] of [...LOGOS[76].slice(1), ...LOGOS.starbucks.slice(1)]) assert(real.has(color), `${color} is on the signs`);
