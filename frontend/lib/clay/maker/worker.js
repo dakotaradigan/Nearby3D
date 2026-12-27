@@ -1,5 +1,5 @@
 // Runs the maker away from the page, so the page stays smooth. Built into one string (see scripts/build-clay.mjs).
-import { collect, draft, find, jobsOf, locate, mold, nearby, shade, shapeJob, signs, street } from './engine.js';
+import { collect, draft, find, jobsOf, lamp, locate, mold, nearby, shapeJob, signs, street } from './engine.js';
 
 const MAP = { find, collect, locate, nearby, signs, street };
 
@@ -104,10 +104,23 @@ const crew = {
     for (const it of hire()) it.worker.postMessage({ draft: order, id });
     return (jobs, run) => together(jobs, ({ at }) => ({ shape: at, id }), run);
   },
+  light(jobs, scene, run) {
+    const id = ++drafts;
+    for (const it of hire()) it.worker.postMessage({ scene, id });
+    return together(jobs, (directions) => ({ shine: directions, id }), run);
+  },
 };
 
-let plan = null; // the draft that this helper works on
-async function help({ draft: order, shape, id, round, n }) {
+let plan = null, // the draft that this helper works on
+  lit = null; // and the mesh that it lights
+async function help({ draft: order, shape, scene, shine, id, round, n }) {
+  if (scene) {
+    lit = await lamp(scene).then(
+      (it) => ({ id, ...it }),
+      () => null,
+    );
+    return;
+  }
   if (order) {
     try {
       const { pieces } = draft(order);
@@ -119,7 +132,8 @@ async function help({ draft: order, shape, id, round, n }) {
   }
   let result;
   try {
-    if (plan?.id === id) result = await shapeJob(plan.pieces, plan.jobs[shape]);
+    if (shine) result = lit?.id === id ? lit.shine(shine) : undefined;
+    else if (plan?.id === id) result = await shapeJob(plan.pieces, plan.jobs[shape]);
   } catch {}
   postMessage({ answer: true, round, n, result }, result ? Object.values(result).map((list) => list.buffer) : []);
 }
@@ -142,7 +156,7 @@ async function run({ id, mold: order, ...map }) {
 }
 let helping = Promise.resolve();
 onmessage = ({ data }) => {
-  if (data.draft || 'shape' in data) helping = helping.then(() => help(data));
+  if (data.draft || data.scene || data.shine || 'shape' in data) helping = helping.then(() => help(data));
   else if (data.drop) dropped.add(data.drop);
   else if (data.mold) line = line.then(() => run(data));
   else run(data);

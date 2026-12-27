@@ -4,7 +4,8 @@ import { addresses, locate as locateIn, nearby as nearbyIn } from './addresses.j
 import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { allRoof, arena } from './forms.js';
-import { jobsOf, join, shade, shapeJob, soften } from './pack.js';
+import { jobsOf, join, shapeJob } from './pack.js';
+import { shade } from './light.js';
 import { closest, gather, mapTags } from './place.js';
 import { boards as boardsOf, inside, known, signs as signsOf, written } from './shops.js';
 import { draw } from './street.js';
@@ -186,7 +187,7 @@ const keepsShape = ({ parts, tags }, look) =>
 
 /**
  * Mold one place. `onShape` gets the clay as soon as it stands. The promise resolves a little later with its soft light.
- * @param crew the helpers of a worker, see worker.js. `share(order)` lets them shape some of the clay, and `light(mesh, paper, rays)` some of the light
+ * @param crew the helpers of a worker, see worker.js. `share(order)` lets them shape some of the clay, and `light` some of the light
  */
 export async function mold(order, onShape = () => {}, crew = {}) {
   const place = order.place || (await collect(order));
@@ -210,7 +211,7 @@ export async function mold(order, onShape = () => {}, crew = {}) {
     return told(await work({ ...order, place: plain }, (shape) => onShape(told(shape)), crew));
   }
 }
-async function work(order, onShape, { share, light = (mesh, paper, rays) => [shade(mesh, paper, { rays })] }) {
+async function work(order, onShape, { share, light }) {
   const helped = share?.(order), // the helpers start with the same draft
     { pieces, info } = draft(order),
     mesh = await join(pieces, helped).catch((e) => {
@@ -219,7 +220,7 @@ async function work(order, onShape, { share, light = (mesh, paper, rays) => [sha
       throw e;
     });
   onShape({ mesh, info });
-  return { mesh, info, light: soften(mesh, await light(mesh, info.paper, order.rays || 22)) };
+  return { mesh, info, light: await shade(mesh, info.paper, { rays: order.rays, share: light }) };
 }
 /** What stands where, in which color: the pieces of a place, with clay that nobody has shaped yet, and what an app gets to know about it. The same order gives the same draft. */
 export function draft(order) {
@@ -260,4 +261,4 @@ export function draft(order) {
   };
 }
 export { jobsOf, shapeJob };
-export { shade, soften };
+export { lamp } from './light.js';

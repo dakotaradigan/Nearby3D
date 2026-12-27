@@ -72,10 +72,31 @@ const laz = {
     b.onResolve({ filter: /^laz-perf$/ }, () => ({ path: `${LAZ}index.js` })); // the form of it that is made for a worker
   },
 };
+/** The soft light is written in AssemblyScript (maker/light.ts). It becomes 4 KB of WebAssembly, which travels inside the maker's own text. */
+const light = {
+  name: "light",
+  setup(b) {
+    b.onResolve({ filter: /^nearby3d:light$/ }, () => ({ path: "light", namespace: "light" }));
+    b.onLoad({ filter: /.*/, namespace: "light" }, async () => ({ contents: await (compiled ||= compile()), loader: "binary" }));
+  },
+};
+let compiled;
+async function compile() {
+  const { default: asc } = await import("assemblyscript/asc");
+  let binary, said = "";
+  const { error } = await asc.main(["light.ts", "--outFile", "light.wasm", "-O3", "--noAssert", "--runtime", "stub", "--enable", "simd"], {
+    readFile: (name, folder) => (name === "light.ts" ? fs.readFileSync(`${root}frontend/lib/clay/maker/light.ts`, "utf8") : null),
+    writeFile: (name, contents) => { binary = contents; },
+    listFiles: () => [],
+    stderr: { write: text => { said += text; } },
+  });
+  if (error) throw new Error(`maker/light.ts: ${error.message}\n${said}`);
+  return binary;
+}
 const bundle = async (entry, format) => {
   const result = await build({
     entryPoints: [`${root}frontend/lib/clay/maker/${entry}`], bundle: true, write: false, metafile: true, format,
-    minify: true, target: "es2022", platform: "browser", legalComments: "none", logLevel: "error", plugins: [letters, laz], loader: { ".wasm": "binary" },
+    minify: true, target: "es2022", platform: "browser", legalComments: "none", logLevel: "error", plugins: [letters, light, laz], loader: { ".wasm": "binary" },
   });
   return { code: result.outputFiles[0].text, inputs: Object.keys(result.metafile.inputs) };
 };
