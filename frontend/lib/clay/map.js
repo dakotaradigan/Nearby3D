@@ -313,10 +313,12 @@ export async function createClayMap({
     draw();
     return landing;
   }
-  function go({ latitude, longitude, across: wide = across }) {
+  /** The point and the scale of a flight. */
+  function course({ latitude, longitude, across: wide = across }) {
     const [x, y] = toWorld({ latitude, longitude });
-    return fly(x, y, clamp(kFor(wide, y), least(), metres(y) * 6));
+    return [x, y, clamp(kFor(wide, y), least(), metres(y) * 6)];
   }
+  const go = (to) => fly(...course(to));
   const goHome = () => fly(cx, HOME, least());
 
   // ---------- tiles ----------
@@ -685,11 +687,12 @@ export async function createClayMap({
     near = likely(result.buildings);
     if (near.length) {
       const message = accuracy > 25 ? 'Your phone is not sure where you are. Check the building.' : 'Tap another building if this one is wrong.',
+        reach = Math.max(18, ...near.map((b) => b.distance + Math.sqrt(b.area))),
         // close enough to see all three, and far enough to see the street
-        closer = () => go({ latitude, longitude, across: clamp(Math.max(18, ...near.map((b) => b.distance + Math.sqrt(b.area))) * 2.8, 100, 260) });
+        closer = course({ latitude, longitude, across: clamp(reach * 2.8, 100, 260) });
       // no wait for the map: it lands behind the answer, and then it comes closer
-      if (down) closer();
-      else flown.then((landed) => landed && mine === turn && !over && closer());
+      if (down) fly(...closer);
+      else flown.then((landed) => landed && mine === turn && !over && fly(...closer));
       onState({ status: 'found', message, ...found() });
       lookInside(where, mine, message, name);
     } else {
