@@ -2,6 +2,9 @@
 import { address, ask } from './client.js';
 
 const PHOTON = 'https://photon.komoot.io/api/';
+const MAPBOX = 'https://api.mapbox.com/search/geocode/v6/forward';
+/** Milliseconds without a new key, before a half-typed text goes to a search service. Photon is free and shared, so it gets fewer questions. */
+const PAUSE = { mapbox: 150, photon: 250 };
 /** In these countries the number comes first: "12 Main St". Elsewhere it follows: "Rungestraße 12". */
 const FIRST = /^(US|CA|AU|NZ|FR|LU|GB|IE)$/;
 
@@ -44,7 +47,30 @@ function read({ properties: p = {}, geometry }) {
   return name ? { name, kind: kindOf(p), area: area.join(', '), latitude, longitude, number: p.housenumber } : null;
 }
 
-/** An address with a letter or two of a street, or a name of three letters. A number alone can be anything. */
+/** Addresses from Mapbox, also for a half-typed text. It puts what is near `at` first, or near the person's network when there is no `at`. */
+async function fromMapbox(typed, { token, at, limit, signal }) {
+  const query = new URL(MAPBOX);
+  // it reads 20 words at most, and a semicolon starts a second question
+  query.searchParams.set('q', typed.replaceAll(';', ' ').split(/\s+/).slice(0, 20).join(' '));
+  query.searchParams.set('types', 'address,street');
+  query.searchParams.set('limit', String(Math.min(limit, 10)));
+  query.searchParams.set('language', 'en');
+  query.searchParams.set('proximity', at ? `${at.longitude.toFixed(2)},${at.latitude.toFixed(2)}` : 'ip');
+  query.searchParams.set('access_token', token);
+  // a token can be tied to a site. Mapbox then needs to see the site, and gets no more than its name
+  const answer = await fetch(query, { signal, referrerPolicy: 'origin', credentials: 'omit' });
+  if (!answer.ok) throw new Error(`status ${answer.status}`);
+  const { features } = await answer.json();
+  return once(
+    (Array.isArray(features) ? features : []).flatMap(({ properties: p = {}, geometry }) => {
+      const [longitude, latitude] = geometry?.coordinates || [];
+      if (!p.name || !Number.isFinite(latitude) || !Number.isFinite(longitude) || Math.abs(latitude) > 90) return [];
+      return { name: p.name, kind: p.feature_type === 'address' ? 'address' : 'street', area: p.place_formatted || '', latitude, longitude };
+    }),
+  );
+}
+
+/** Is it worth a request to the search service? An address with a letter or two of a street, or a name of three letters. A number alone can be anything. */
 const enough = (typed, home) =>
   home
     ? home.street.split(' ').some((word) => word.length > 1 && !Object.entries(WAY).flat().includes(word.toLowerCase()))
@@ -54,13 +80,17 @@ const enough = (typed, home) =>
  * Schools, shops, addresses, streets and towns by name, the best match first. This sends `text` to a search service:
  * Photon by Komoot, unless `url` names your own. `latitude` and `longitude` put places close by first.
  *
- * With `typing`, the text may be unfinished. An address close to `latitude` and `longitude` then comes from the open address
- * list of the map, and the text goes to the search service only when there is none. Call it when a person pauses, not on each key.
+ * With `typing`, the text may be unfinished. An address close to `latitude` and `longitude` then comes at once from the open
+ * address list of the map. If there is none, the text goes to the search service after a short pause. So call it on each key,
+ * and stop the call before it with `signal`.
+ *
+ * With a `mapbox` token, a text that starts with a number goes to Mapbox, and to the search service only when Mapbox has no answer.
  */
-export async function findPlaces(text, { latitude, longitude, limit = 6, url = PHOTON, tiles, typing = false, signal } = {}) {
+export async function findPlaces(text, { latitude, longitude, limit = 6, url = PHOTON, mapbox, tiles, typing = false, signal } = {}) {
   const typed = String(text).trim().slice(0, 160),
-    home = readAddress(typed, typing);
-  if (typed.length < 2 || (typing && !enough(typed, home))) return [];
+    home = readAddress(typed, typing),
+    number = /^\d+[a-z]?$/i.test(typed) ? typed : home?.number;
+  if (!typed || (typed.length < 2 && !typing)) return [];
   const late = AbortSignal.timeout(9000),
     stop = signal ? (AbortSignal.any?.([signal, late]) ?? signal) : late,
     here = Number.isFinite(latitude) && Number.isFinite(longitude);
@@ -86,14 +116,27 @@ export async function findPlaces(text, { latitude, longitude, limit = 6, url = P
     return once((Array.isArray(list) ? list : []).map(read).filter(Boolean));
   };
 
-  if (!home) return tidy(await search(typed), limit);
-  const { number, street, rest } = home,
-    same = (place) => place.number?.toLowerCase() === number.toLowerCase();
-  if (typing && here) {
-    const close = await ask({ nearby: { latitude, longitude, number, street: `${street} ${rest}`, limit, tiles: address(tiles) } }, stop).catch(() => []);
+  if (typing) {
+    // close by, the number of the house is enough
+    if (here && number) {
+      const street = home ? `${home.street} ${home.rest}` : '',
+        close = await ask({ nearby: { latitude, longitude, number, street, limit, tiles: address(tiles) } }, stop).catch(() => []);
+      signal?.throwIfAborted();
+      if (close.length) return close.map((place) => ({ ...place, kind: 'address' }));
+    }
+    if (!enough(typed, home) && !(mapbox && number && typed.length > 2)) return [];
+    await new Promise((ok) => setTimeout(ok, mapbox && number ? PAUSE.mapbox : PAUSE.photon));
     signal?.throwIfAborted();
-    if (close.length) return close.map((place) => ({ ...place, kind: 'address' }));
   }
+  if (mapbox && number) {
+    const known = await fromMapbox(typed, { token: mapbox, at: here && { latitude, longitude }, limit, signal: stop }).catch(() => []);
+    signal?.throwIfAborted();
+    if (known.length) return tidy(known, limit);
+    if (typing && !enough(typed, home)) return [];
+  }
+  if (!home) return tidy(await search(typed), limit);
+  const { street, rest } = home,
+    same = (place) => place.number?.toLowerCase() === number.toLowerCase();
   let found = await search([number, street, rest].filter(Boolean).join(' '));
   if (!found.length) found = await search([street, rest].filter(Boolean).join(' '));
   // the service often knows the street and not the house. The open address list on the map knows the house

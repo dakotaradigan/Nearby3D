@@ -5,8 +5,9 @@
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="description" content="Find any building, bridge, or landmark in the world on a clay map, and turn it into a little clay memento that you can spin.">
   <!-- For hosts that send no headers of their own, such as GitHub Pages. Keep it the same as the policy in scripts/serve-demo.mjs. -->
-  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-wKRSYA+tCuy3rch5zJ6luavB97o5/s3VfK/3Mcu5b1U=' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com https://photon.komoot.io https://usgs-lidar-public.s3.us-west-2.amazonaws.com https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com; font-src 'self'; object-src 'none'; base-uri 'self'">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'self'; script-src 'self' 'sha256-wKRSYA+tCuy3rch5zJ6luavB97o5/s3VfK/3Mcu5b1U=' 'wasm-unsafe-eval'; worker-src 'self' blob:; style-src 'self'; img-src 'self' data:; connect-src 'self' https://overturemaps-extras-us-west-2.s3.amazonaws.com https://photon.komoot.io https://api.mapbox.com https://usgs-lidar-public.s3.us-west-2.amazonaws.com https://noaa-nos-coastal-lidar-pds.s3.amazonaws.com; font-src 'self'; object-src 'none'; base-uri 'self'">
   <meta name="referrer" content="no-referrer">
+  <meta name="mapbox-token" content="">
   <title>Nearby3D · Any place in clay</title>
   <link rel="stylesheet" href="./clay-places.css">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/loaders/GLTFLoader.js":"./vendor/three/GLTFLoader.js"}}</script>
@@ -45,14 +46,14 @@
     <section class="sheet" id="card" aria-labelledby="is" hidden><h2 id="is" tabindex="-1">Is it this one?</h2><div id="who" role="group" aria-label="The closest places"></div>
       <div id="inside"><p id="insideline"></p><div class="slide" id="tags" role="group" aria-label="In this building"></div></div>
       <button class="pill main" id="take" type="button">Yes, make it in clay</button><button class="pill" id="again" type="button">Pick another spot</button></section>
-    <small>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, <a href="https://www.geonames.org/">GeoNames</a> <span class="version"></span></small>
+    <small>© <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>, <a href="https://docs.overturemaps.org/attribution/">Overture Maps</a>, <a href="https://www.geonames.org/">GeoNames</a><span id="mapbox" hidden>, <a href="https://www.mapbox.com/about/maps/">Mapbox</a></span> <span class="version"></span></small>
   </footer>
 </section>
 <dialog id="facts" aria-labelledby="facth"><div>
   <h2 id="facth" tabindex="-1">What is real?</h2>
   <p id="built"></p>
   <div class="cols" id="lists"></div>
-  <p>Your position and your photo stay on your device. The page downloads pieces of an open map that each cover 1 to 5 km, so the map host can tell the rough area. While you type in the search box, your words, and the rough area of the map if you are zoomed in, go to <a href="https://photon.komoot.io">Photon</a>, a free search service. An address close to the middle of the map is found without it.</p>
+  <p>Your position and your photo stay on your device. The page downloads pieces of an open map that each cover 1 to 5 km, so the map host can tell the rough area. While you type in the search box, your words, and the rough area of the map or of the last building that you chose, go to <a href="https://photon.komoot.io">Photon</a>, a free search service.<span id="mapboxline" hidden> Words that start with a number go to <a href="https://www.mapbox.com/legal/privacy">Mapbox</a> first.</span> An address close to the middle of the map is found without them.</p>
   <p id="laser" hidden>This page tests real shapes. For a building in the USA it reads a public laser scan of the <a href="https://www.usgs.gov/3d-elevation-program">US Geological Survey</a> or of <a href="https://coast.noaa.gov/digitalcoast/">NOAA</a> from Amazon's servers, 1 to 15 MB for one building. A file that it asks for can cover as little as 50 m, so that host can tell which building it is, or one right next to it. The shapes of the last 30 buildings stay on your device. <span id="laserline"></span></p>
   <div class="row"><button class="pill main" id="close" type="button">Close</button><button class="pill" id="model" type="button">Save the 3D model</button></div>
   <p><a href="https://github.com/dakotaradigan/Nearby3D">Put clay places in your own app</a></p>

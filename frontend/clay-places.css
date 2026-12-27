@@ -62,10 +62,11 @@ input::placeholder { color:var(--ink); opacity:.62; }
 #towns .look span { font-size:14px; line-height:1.25; }
 #towns { max-height:min(56dvh, 420px); overflow-y:auto; }
 #towns p { margin:0; padding:10px 12px; font-size:16px; }
-#towns .note { font-size:14px; line-height:1.3; opacity:.8; }
 #zoom { position:absolute; right:var(--gut); top:32%; display:grid; gap:8px; }
 #card:not([hidden]) { max-height:calc(100dvh - 230px); overflow-y:auto; }
 #find:has(#card:not([hidden])) #zoom { top:110px; }
+/* the keyboard leaves room for the box and its suggestions only */
+#find:has(#search :focus) #zoom { display:none; }
 #zoom button { width:48px; height:48px; display:grid; place-items:center; border-radius:50%; background:var(--card); font-size:24px; }
 #zoom svg { width:24px; fill:none; stroke:currentColor; stroke-width:2; }
 #find small { background:rgb(255 244 226 / .86); border-radius:12px; padding:3px 10px; }
@@ -144,5 +145,6 @@ dialog li { padding:7px 0; border-top:1px solid rgb(28 16 20 / .14); }
 }
 @media (max-height:700px) { #hint, #find:has(#card:not([hidden])) #zoom { display:none; } }
 @media (max-height:700px) { #take { position:sticky; bottom:0; z-index:1; } }
+@media (max-height:560px) { #find:has(#search :focus) #findfoot { visibility:hidden; } }
 @media (max-height:560px) { #title p { display:none; } .pick { width:48px; height:48px; } }
 @media (prefers-reduced-motion:reduce) { * { transition:none !important; } }
