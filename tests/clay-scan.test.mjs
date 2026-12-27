@@ -6,7 +6,7 @@ import fs from "node:fs";
 import vm from "node:vm";
 import * as places from "nearby3d/places";
 import { build } from "../frontend/lib/clay/maker/build.js";
-import { agrees } from "../frontend/lib/clay/maker/relief.js";
+import { agrees, calm, topOf } from "../frontend/lib/clay/maker/relief.js";
 import { chart, frame, MOST, projection, readSurvey, THIN } from "../frontend/lib/clay/maker/survey.js";
 import { inRegions, rankSurveys, readScan, surveysAt, unfit, unpackSurveys } from "../frontend/lib/clay/scan.js";
 import * as surveys from "../frontend/lib/clay/surveys.js";
@@ -125,6 +125,15 @@ test("the reader takes the finest boxes over a place first, and no box that lies
   assert.deepEqual(rich.files.map(({ key }) => key).sort(), under(4).sort());
 });
 
+test("the reader takes a box that has smaller boxes under only a part of its ground", async () => {
+  // The middle of this survey lies 64 m west and 32 m south of the house, so the house stands on the line between two boxes of 64 m
+  const wide = { ...ept, bounds: [MX - 64 - 512, MY - 32 - 512, -412, MX - 64 + 512, MY - 32 + 512, 612] };
+  // West of that line the survey has a box of 64 m, with points enough. East of it, the box of 128 m above holds all there is
+  const pages = { "0-0-0-0": { "0-0-0-0": 16000, "1-1-1-1": 16000, "2-2-2-2": 16000, "3-4-4-4": -1 }, "3-4-4-4": { "3-4-4-4": 16000, "4-8-8-8": 200000 } };
+  const plan = await chart(wide, async key => pages[key], home);
+  assert.deepEqual(plan.files.map(({ key }) => key).sort(), ["3-4-4-4", "4-8-8-8"], "without the box of 128 m, the east half of the house has no points");
+});
+
 test("the points of a survey come out in metres east and north of the place", async () => {
   const { get, asked } = store(), seen = [];
   const { points, files, read, here } = await readSurvey(home, STORE, { get, unpack, note: step => seen.push(step) });
@@ -171,6 +180,23 @@ test("the points of a house become one piece with its roof, and the tree beside 
   assert(JSON.stringify(scan).length < 20000, "small enough to keep");
 });
 
+test("the eaves of a roof follow the main sides of a house, and such a roof runs level outside them", () => {
+  // a house of 12 m by 8 m. A bay of 2 m stands 0.6 m out from its south wall
+  const bay = [[-6, -4], [-1, -4], [-1, -4.6], [1, -4.6], [1, -4], [6, -4], [6, 4], [-6, 4]];
+  const corners = (ring, tol) => calm(ring, tol).sort((a, b) => a - b).map(k => ring[k]);
+  assert.deepEqual(corners(bay, 1), [[-6, -4], [6, -4], [6, 4], [-6, 4]], "a roof that climbs from each side of a bay has a bump at every bay");
+  // a wing that stands 3 m out is a part of the house, with eaves of its own
+  const wing = bay.map(([x, y]) => [x, y === -4.6 ? -7 : y]);
+  assert.deepEqual(corners(wing, 1), wing);
+  assert.deepEqual(corners(box(7, 4)[0], 1), box(7, 4)[0]);
+
+  // the roof climbs from its four eaves at 1 in 2, from 3 m up to 4.5 m. The house lies at the left of each eave
+  const lines = [[-6, -4, 6, -4], [6, -4, 6, 4], [6, 4, -6, 4], [-6, 4, -6, -4]], top = topOf({ grid: {}, roof: { eave: 3, pitch: 0.5, top: 4.5, lines } });
+  assert.deepEqual([top(0, -4), top(0, -3), top(4, 0), top(0, 0)], [3, 3.5, 4, 4.5]);
+  // an eave is a level line: over the bay, and where the roof hangs over its walls, the roof does not go on down
+  assert.deepEqual([top(0, -4.6), top(7, 5), top(-6.4, 0)], [3, 3, 3]);
+});
+
 test("a scan that speaks against the map is not used", async () => {
   const scan = await measured(), right = agrees(home, scan);
   assert.deepEqual([right.ok, right.why, right.mapHeight], [true, "", 8]);
@@ -198,10 +224,20 @@ test("the maker builds the measured shape, and says what the laser gave", async 
   assert.deepEqual(real.real, ["The building outline"], "the height and the tree of the map are not used");
   assert(!real.guess.some(fact => /Roof shape|Proportions/.test(fact)) && real.guess.includes("Windows: how many, and their style"), `${real.guess}`);
   assert(real.pieces.length > 10 && real.pieces.every(piece => piece.pos.every(Number.isFinite)));
-  // The place is 16 m to its edge, and the clay is 1 to its edge. The ground lies at 0.03
-  assert(Math.abs((top("roof") - 0.03) * 16 - 8) < 0.4, `a ridge at 8 m: ${top("roof")}`);
+  // The place is 16 m to its edge, and the clay is 1 to its edge. The ground lies at 0.03. The roof is a slab of clay that lies on the
+  // measured roof, as on a mapped building: its top is at most 0.04 above the ridge
+  const ridge = (top("roof") - 0.03) * 16;
+  assert(ridge > 7.9 && ridge < 8.65, `a ridge at 8 m, under its slab: ${ridge}`);
   // the floor under the measured piece is a floor: it has no roof and no chimney of its own
   assert.deepEqual([kinds.filter(kind => kind === "roof").length, kinds.includes("chimney")], [1, false]);
+  // The roof is one whole piece of clay, with no hole in it and no crumb beside it: its corners, edges and faces add up as on a ball
+  const roof = real.pieces.find(piece => piece.kind === "roof"), count = roof.pos.length / 3, edges = new Set();
+  for (let t = 0; t < roof.idx.length; t += 3) for (let k = 0; k < 3; k++) edges.add(Math.min(roof.idx[t + k], roof.idx[t + (k + 1) % 3]) * count + Math.max(roof.idx[t + k], roof.idx[t + (k + 1) % 3]));
+  assert.equal(count - edges.size + roof.idx.length / 3, 2, "a roof with a hole gives 0, and one with a crumb gives 4");
+  // a house fills the view at its size in life, so its door is as tall as a door
+  const door = real.pieces.find(piece => piece.kind === "door"), heights = Array.from({ length: door.pos.length / 3 }, (_, i) => door.pos[i * 3 + 1]);
+  const tall = (Math.max(...heights) - Math.min(...heights)) * 16;
+  assert(tall > 2.3 && tall < 2.7, `a door of 2.5 m: ${tall}`);
   assert(kinds.includes("pane") && kinds.includes("door") && kinds.includes("trunk"));
 
   const { info } = await mold({ place: { ...place, scan }, look: { wall: { color: "#a34a3a" }, roof: { form: "flat" } }, rays: 2 });

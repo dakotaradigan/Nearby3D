@@ -88,7 +88,7 @@ export function rankSurveys({ GRID, slack, all }, latitude, longitude) {
 }
 
 /** Raise this when the reader cuts a scan into other pieces. A shape that a device kept from an older reader is then measured again. */
-export const SCAN_VERSION = 1;
+export const SCAN_VERSION = 2;
 
 let list;
 /** The surveys that may have points at a position, the best guess first. Outside the USA this loads nothing and finds nothing. */

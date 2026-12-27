@@ -1,6 +1,7 @@
 // A laser scan from the air -> clay pieces. The points measure the real roofs, so nobody has to guess the shape.
 // `pts` holds six numbers for each point: x east, y north and z up in metres, the class (2 is ground), which echo it is, and how many echoes the pulse had.
 import { intersection, union } from 'polyclip-ts';
+import { facets, surface } from './facets.js';
 const hyp = Math.hypot,
   clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 const area = (r) =>
@@ -217,8 +218,177 @@ function plain(ring, tol) {
   return out;
 }
 
+/**
+ * Which corners of a ring stay when every corner that lies less than `tol` from the line between its neighbours that stay is left out.
+ * @returns the numbers of those corners, in the order of the ring, starting anywhere
+ */
+export function calm(ring, tol) {
+  const n = ring.length,
+    farthest = (from) => ring.reduce((m, p, i) => (hyp(p[0] - from[0], p[1] - from[1]) > hyp(ring[m][0] - from[0], ring[m][1] - from[1]) ? i : m), 0),
+    // the corner that is farthest from the middle stays, and so does the corner that is farthest from that one
+    first = farthest(ring.reduce((s, p) => [s[0] + p[0] / n, s[1] + p[1] / n], [0, 0])),
+    second = farthest(ring[first]),
+    keep = [],
+    between = (a, b) => {
+      let [most, k] = [0, -1];
+      for (let i = (a + 1) % n; i !== b; i = (i + 1) % n) {
+        const d = segDist(ring[i][0], ring[i][1], ring[a], ring[b]);
+        if (d > most) [most, k] = [d, i];
+      }
+      if (most <= tol) return;
+      between(a, k);
+      keep.push(k);
+      between(k, b);
+    };
+  if (n < 4 || first === second) return ring.map((_, i) => i);
+  keep.push(first);
+  between(first, second);
+  keep.push(second);
+  between(second, first);
+  return keep;
+}
+
+/**
+ * Straight walls for a ring in cells. A side turns to the nearest direction in which the walls of the building run, sides that follow
+ * each other along one line become one side, and a small dent or step in such a side goes away. A scan gives the edge of a roof as a
+ * wavy line, and a wavy eave is what makes a clay roof look unfinished.
+ * A ring that mostly does not run along walls, such as a round tower, stays as it is.
+ * @param dirs the wall directions of the building, as `wallDirections` gives them. The long sides of the ring itself count too
+ */
+export function straight(ring, dirs, { near = 0.3, short = 2.5, apart = 1.2, dent = 2.6 } = {}) {
+  const n = ring.length,
+    QUARTER = Math.PI / 2,
+    // how far an angle is from a direction, when a quarter turn makes no difference
+    from = (a, d) => {
+      const x = (((a - d) % QUARTER) + QUARTER) % QUARTER;
+      return x > QUARTER / 2 ? x - QUARTER : x;
+    };
+  if (n < 4) return ring;
+  const ways = [...dirs];
+  for (const d of wallDirections([ring], 0.12)) if (ways.every((e) => Math.abs(from(d, e)) > 0.1)) ways.push(d);
+  if (!ways.length) return ring;
+  const off = (a) => ways.map((d) => from(a, d)).reduce((m, x) => (Math.abs(x) < Math.abs(m) ? x : m), 9);
+  let lines = [],
+    all = 0,
+    sure = 0;
+  ring.forEach((p, i) => {
+    const q = ring[(i + 1) % n],
+      L = hyp(q[0] - p[0], q[1] - p[1]);
+    if (L < 1e-6) return;
+    const a = Math.atan2(q[1] - p[1], q[0] - p[0]),
+      x = off(a),
+      t = Math.abs(x) < near || L < short ? a - x : a,
+      d = [Math.cos(t), Math.sin(t)];
+    all += L;
+    if (Math.abs(x) < near) sure += L;
+    // a line: its direction, how far it lies from the origin to its left, and where its side ends
+    lines.push({ d, c: (-d[1] * (p[0] + q[0])) / 2 + (d[0] * (p[1] + q[1])) / 2, L, end: q });
+  });
+  if (lines.length < 4 || sure < 0.6 * all) return ring;
+  const along = (a, b) => a.d[0] * b.d[0] + a.d[1] * b.d[1] > 0.9999 && Math.abs(a.c - b.c) < apart,
+    away = (l, p) => -l.d[1] * p[0] + l.d[0] * p[1] - l.c,
+    join = (a, b) => ({ d: a.L >= b.L ? a.d : b.d, c: (a.c * a.L + b.c * b.L) / (a.L + b.L), L: a.L + b.L, end: b.end });
+  for (let again = true; again; ) {
+    again = false;
+    for (let i = 0; i < lines.length && !again; i++)
+      for (let between = 0; between < 4 && lines.length - between > 4 && !again; between++) {
+        const m = lines.length,
+          a = lines[i],
+          e = lines[(i + between + 1) % m],
+          skip = Array.from({ length: between }, (_, k) => (i + 1 + k) % m);
+        if (!along(a, e)) continue;
+        // what lies between two sides on one line: a step out and back, or a dent. A deep or a long one is part of the building
+        if (skip.reduce((t, k) => t + lines[k].L, 0) > 14 || skip.slice(0, -1).some((k) => Math.abs(away(a, lines[k].end)) > dent)) continue;
+        lines[i] = join(a, e);
+        const gone = new Set([...skip, (i + between + 1) % m]);
+        lines = lines.filter((_, k) => !gone.has(k));
+        again = true;
+      }
+  }
+  const foot = (l, p) => [p[0] + l.d[1] * away(l, p), p[1] - l.d[0] * away(l, p)],
+    out = [];
+  lines.forEach((a, i) => {
+    const b = lines[(i + 1) % lines.length],
+      cross = a.d[0] * b.d[1] - a.d[1] * b.d[0];
+    if (Math.abs(cross) > 0.2) {
+      // where the two lines meet
+      const x = [(-a.d[0] * b.c + b.d[0] * a.c) / cross, (-a.d[1] * b.c + b.d[1] * a.c) / cross];
+      if (hyp(x[0] - a.end[0], x[1] - a.end[1]) < 3.5) return out.push(x);
+    }
+    out.push(foot(a, a.end), foot(b, a.end));
+  });
+  // two corners in nearly one spot are one corner
+  const tidy = [];
+  for (const p of out) if (!tidy.length || hyp(p[0] - tidy[tidy.length - 1][0], p[1] - tidy[tidy.length - 1][1]) > 0.3) tidy.push(p);
+  while (tidy.length > 3 && hyp(tidy[0][0] - tidy[tidy.length - 1][0], tidy[0][1] - tidy[tidy.length - 1][1]) <= 0.3) tidy.pop();
+  const grew = area(tidy) / area(ring);
+  if (tidy.length < 3 || !(grew > 0.75 && grew < 1.3)) return ring;
+  // a ring that crosses itself is no outline
+  const m = tidy.length,
+    side = (p, q, r) => (q[0] - p[0]) * (r[1] - p[1]) - (q[1] - p[1]) * (r[0] - p[0]);
+  for (let i = 0; i < m; i++)
+    for (let j = i + 2; j < m; j++) {
+      if (!i && j === m - 1) continue;
+      const [p, q, r, t] = [tidy[i], tidy[(i + 1) % m], tidy[j], tidy[(j + 1) % m]];
+      if (side(p, q, r) * side(p, q, t) < 0 && side(r, t, p) * side(r, t, q) < 0) {
+        return ring;
+      }
+    }
+  return tidy;
+}
+
+/**
+ * The directions in which the walls of a building run, as angles in its own grid, each between 0 and a quarter turn.
+ * Most buildings have one, which is 0 because the grid lies along it. A school with a wing at a slant has two.
+ * @param least a direction counts when this share of all the sides runs along it
+ */
+function wallDirections(rings, least = 0.15) {
+  const BIN = Math.PI / 60,
+    hist = new Float32Array(30),
+    sin = new Float32Array(30),
+    cos = new Float32Array(30);
+  let total = 0;
+  for (const r of rings)
+    r.forEach((p, i) => {
+      const q = r[(i + 1) % r.length],
+        l = hyp(q[0] - p[0], q[1] - p[1]),
+        a = Math.atan2(q[1] - p[1], q[0] - p[0]),
+        k = Math.floor((((a % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2)) / BIN) % 30;
+      hist[k] += l;
+      // four times the angle, so that walls at right angles count as one direction
+      sin[k] += l * Math.sin(4 * a);
+      cos[k] += l * Math.cos(4 * a);
+      total += l;
+    });
+  const dirs = [];
+  for (let k = 0; k < 30; k++) {
+    const [l, r] = [(k + 29) % 30, (k + 1) % 30];
+    if (hist[k] + hist[l] + hist[r] < least * total || hist[k] < hist[l] || hist[k] <= hist[r]) continue;
+    const a = Math.atan2(sin[k] + sin[l] + sin[r], cos[k] + cos[l] + cos[r]) / 4;
+    dirs.push(((a % (Math.PI / 2)) + Math.PI / 2) % (Math.PI / 2));
+  }
+  return dirs;
+}
+
 /** The size of one cell of the grid, in metres: a small house gets fine cells, a stadium coarse ones. */
 export const cellOf = (radius) => clamp(radius * 0.0105, 0.42, 2.2);
+
+/**
+ * The size of a cell for one scan. A grid cannot be finer than its scan: a cell holds one echo or more, on average. So a thin scan gets
+ * fewer and larger cells, and its roofs get fewer and larger faces.
+ * @param rings the outline of the building, in the frame of the points given by `turn`
+ */
+const grain = (pts, rings, turn, fine) => {
+  const stride = Math.max(1, Math.floor(pts.length / 6 / 20000)),
+    ground = rings.reduce((s, r) => s + Math.abs(area(r)), 0);
+  let pulses = 0;
+  for (let k = 0; k < pts.length; k += 6 * stride) {
+    if (pts[k + 4] < pts[k + 5]) continue;
+    const [x, y] = turn([pts[k], pts[k + 1]]);
+    if (rings.some((r) => inRing(r, x, y))) pulses += stride;
+  }
+  return clamp(Math.sqrt((1.2 * ground) / Math.max(1, pulses)), fine, 2.5 * fine);
+};
 
 /**
  * Cut the building of a place out of the points around it.
@@ -236,8 +406,9 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
     sa = Math.sin(a),
     turn = ([x, y]) => [x * ca + y * sa, -x * sa + y * ca],
     back = ([u, v]) => [u * ca - v * sa, u * sa + v * ca],
-    c = cellOf(R) / detail,
     own = outline.map((r) => r.map(turn)),
+    c = grain(pts, place.target.map((p) => p[0].map(turn)), turn, cellOf(R) / detail),
+    dirs = wallDirections(own),
     all = own.flat(),
     roofs = place.parts.filter((p) => p.tags.building === 'roof' || parseFloat(p.tags.min_height) > 8).map((p) => p.rings[0].map(turn)),
     pad = Math.max(6, 0.09 * R),
@@ -294,20 +465,45 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
   const level = pick(rim.sort((p, q) => p - q), 0.2) ?? 0;
 
   // ---------- the top of everything ----------
+  // Some surveys say which points lie on a building. Where a survey does, a cell with such points is roof, whatever hangs over it,
+  // and a cell with nothing but leaves over it is a tree
+  let onRoof = 0,
+    aloft = 0;
+  for (let i = 0; i < N; i++)
+    if (inside[i])
+      for (let j = count[i]; j < count[i + 1]; j++) {
+        if (pts[order[j] * 6 + 2] - level < 2) continue;
+        aloft++;
+        if (pts[order[j] * 6 + 3] === 6) onRoof++;
+      }
+  const sorted = onRoof > 20 && onRoof > 0.25 * aloft,
+    roofy = new Uint8Array(N), // the survey saw a roof here
+    green = new Float32Array(N); // how much of what stands here is leaves, by the word of the survey
   let top = new Float32Array(N).fill(NaN);
   const low = new Float32Array(N).fill(NaN), // what the laser saw below the top of the same cell
     leafy = new Float32Array(N);
   const zs = [];
   for (let i = 0; i < N; i++) {
     zs.length = 0;
-    let many = 0;
+    let many = 0,
+      leaves = 0,
+      high = 0,
+      roof = false;
+    if (sorted) for (let j = count[i]; j < count[i + 1] && !roof; j++) roof = pts[order[j] * 6 + 3] === 6;
     for (let j = count[i]; j < count[i + 1]; j++) {
-      const k = order[j] * 6;
+      const k = order[j] * 6,
+        kind = pts[k + 3];
       if (pts[k + 5] > 1) many++;
-      if (pts[k + 4] >= pts[k + 5]) zs.push(pts[k + 2]);
+      if (pts[k + 2] - level > 2) {
+        high++;
+        if (kind >= 3 && kind <= 5) leaves++;
+      }
+      if (roof ? kind === 6 : pts[k + 4] >= pts[k + 5]) zs.push(pts[k + 2]);
     }
     const m = count[i + 1] - count[i];
     leafy[i] = m ? many / m : 0;
+    roofy[i] = roof ? 1 : 0;
+    green[i] = sorted && high ? leaves / high : 0;
     if (!zs.length) continue;
     zs.sort((p, q) => p - q);
     top[i] = pick(zs, 0.75) - level;
@@ -359,6 +555,7 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
       for (const i of more) tree[i] = 1;
     }
   }
+  if (sorted) for (let i = 0; i < N; i++) if (inside[i]) tree[i] = roofy[i] ? 0 : green[i] > 0.6 ? 1 : tree[i];
   const crowns = [];
   for (let i = 0; i < N; i++) {
     const g = ground[i] - level;
@@ -405,31 +602,35 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
       const [a, b, e, f] = [like(-2), like(-1), like(1), like(2)];
       return (a && b) || (b && e) || (e && f);
     };
-  let lab = new Int32Array(N).fill(-1),
+  let lab, parts;
+  const pieces = () => {
+    lab = new Int32Array(N).fill(-1);
     parts = [];
-  for (let i = 0; i < N; i++) {
-    if (!built(i) || lab[i] >= 0) continue;
-    const id = parts.length,
-      list = [i];
-    lab[i] = id;
-    for (let q = 0; q < list.length; q++) {
-      const j = list[q],
-        u = j % nu,
-        v = (j / nu) | 0;
-      for (const [p, r] of [
-        [u + 1, v],
-        [u - 1, v],
-        [u, v + 1],
-        [u, v - 1],
-      ]) {
-        const k = r * nu + p;
-        if (p < 0 || r < 0 || p >= nu || r >= nv || lab[k] >= 0 || !built(k) || !joined(j, k - j)) continue;
-        lab[k] = id;
-        list.push(k);
+    for (let i = 0; i < N; i++) {
+      if (!built(i) || lab[i] >= 0) continue;
+      const id = parts.length,
+        list = [i];
+      lab[i] = id;
+      for (let q = 0; q < list.length; q++) {
+        const j = list[q],
+          u = j % nu,
+          v = (j / nu) | 0;
+        for (const [p, r] of [
+          [u + 1, v],
+          [u - 1, v],
+          [u, v + 1],
+          [u, v - 1],
+        ]) {
+          const k = r * nu + p;
+          if (p < 0 || r < 0 || p >= nu || r >= nv || lab[k] >= 0 || !built(k) || !joined(j, k - j)) continue;
+          lab[k] = id;
+          list.push(k);
+        }
       }
+      parts.push({ id, list });
     }
-    parts.push({ id, list });
-  }
+  };
+  pieces();
   const steps = (i) => {
     const u = i % nu,
       v = (i / nu) | 0,
@@ -440,8 +641,75 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
     if (v < nv - 1) o.push(i + nu);
     return o;
   };
-  // a scrap joins the neighbour that it touches most. Clay wants few and bold pieces
-  const least = Math.max(5, 0.0011 * Math.PI * R * R) / (c * c),
+  // ---------- a crown is no tower ----------
+  // A tree that hangs over a house is cut out as a piece of its own, high above the roofs. It differs from a tower: much of the light
+  // goes on through its leaves, the map draws nothing as high there, and a survey that knows roofs from leaves calls it leaves
+  if (!stadium) {
+    const drawn = place.parts.map((p) => ({ ring: p.rings[0].map(turn), high: parseFloat(p.tags.height) })).filter((p) => p.high > 0),
+      mapped = parseFloat(place.tags.height) || 0;
+    for (let round = 0; round < 3; round++) {
+      const all = parts.reduce((s, p) => s + p.list.length, 0);
+      const fake = parts.filter((p) => {
+        const n = p.list.length;
+        if (!n || n === all || n * c * c > Math.min(180, 0.45 * all * c * c)) return false;
+        const mid = pick(p.list.map((i) => top[i]).sort((x, y) => x - y), 0.5),
+          rest = pick(parts.flatMap((q) => (q === p ? [] : q.list.map((i) => top[i]))).sort((x, y) => x - y), 0.8);
+        if (!(mid > rest + 1.5)) return false;
+        let [leaf, veg, full, su, sv] = [0, 0, 0, 0, 0];
+        for (const i of p.list) {
+          su += (i % nu) + 0.5;
+          sv += ((i / nu) | 0) + 0.5;
+          if (count[i + 1] === count[i]) continue;
+          full++;
+          leaf += leafy[i];
+          veg += green[i];
+        }
+        if (!full) return false;
+        leaf /= full;
+        veg /= full;
+        const [x, y] = [u0 + (su / n) * c, v0 + (sv / n) * c];
+        if (drawn.some((d) => d.high > mid - 3 && inRing(d.ring, x, y))) return false;
+        p.rest = rest;
+        return mid > rest + 3.5 ? leaf > 0.25 || veg > 0.3 || (leaf > 0.1 && mapped > 0 && mid > 1.6 * mapped + 3) : leaf > 0.45 || veg > 0.6;
+      });
+      if (!fake.length) break;
+      for (const p of fake) {
+        // its cells go to the roof that it hangs over most
+        const touch = new Map();
+        for (const i of p.list) for (const j of steps(i)) if (lab[j] >= 0 && !fake.includes(parts[lab[j]])) touch.set(lab[j], (touch.get(lab[j]) || 0) + 1);
+        const to = [...touch].sort((x, y) => y[1] - x[1])[0],
+          q = to && parts[to[0]];
+        for (const i of p.list) {
+          tree[i] = 1;
+          // under the crown, the laser sometimes saw the roof
+          top[i] = q && low[i] < p.rest + 1.5 && low[i] > floor ? low[i] : NaN;
+          lab[i] = q ? q.id : -1;
+        }
+        if (q) {
+          // the rest of them take the height of the roof around them
+          let edge = p.list.filter((i) => top[i] !== top[i] && steps(i).some((j) => lab[j] === q.id && top[j] === top[j]));
+          while (edge.length) {
+            const set = edge.map((i) => {
+              const l = steps(i).filter((j) => lab[j] === q.id && top[j] === top[j]);
+              return l.reduce((s, j) => s + top[j], 0) / l.length;
+            });
+            edge.forEach((i, k) => (top[i] = set[k]));
+            const more = new Set();
+            for (const i of edge) for (const j of steps(i)) if (lab[j] === q.id && top[j] !== top[j]) more.add(j);
+            edge = [...more];
+          }
+          for (const i of p.list) {
+            if (top[i] !== top[i]) top[i] = p.rest;
+            q.list.push(i);
+          }
+        }
+        p.list = [];
+      }
+    }
+  }
+  // A scrap joins the neighbour that it touches most. Clay wants few and bold pieces. On a house, a piece smaller than a small room is a
+  // chimney, the edge of an eave, a branch: as a piece of its own it would get walls, a roof and trim that are each too small to mold
+  const least = Math.max(10, 0.0011 * Math.PI * R * R) / (c * c),
     live = new Set(parts.map((p) => p.id));
   const sweep = (small) => {
     for (;;) {
@@ -485,14 +753,114 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
   for (let k = 1.5; live.size > most && k < 60; k *= 1.4) sweep(least * k);
   parts = parts.filter((p) => live.has(p.id));
 
+  // ---------- flat faces ----------
+  // An ordinary roof lies on a few planes. Where the points say so, a piece is cut into those faces: they give straight eaves and ridges.
+  // A step between two faces is a wall, so the piece is also cut into the roofs that stand at each side of it.
+  const flat = new Map();
+  if (!stadium) {
+    // the points that hit a roof: the last echo of each pulse, and nothing in leaves
+    const at = new Int32Array(N + 1),
+      PU = new Float32Array(count[N]),
+      PV = new Float32Array(count[N]),
+      PZ = new Float32Array(count[N]);
+    let m = 0;
+    for (let i = 0; i < N; i++) {
+      at[i] = m;
+      if (tree[i] || lab[i] < 0) continue;
+      for (let j = count[i]; j < count[i + 1]; j++) {
+        const k = order[j] * 6;
+        if (roofy[i] ? pts[k + 3] !== 6 : pts[k + 4] < pts[k + 5]) continue;
+        PU[m] = (pts[k] * ca + pts[k + 1] * sa - u0) / c;
+        PV[m] = (-pts[k] * sa + pts[k + 1] * ca - v0) / c;
+        PZ[m++] = pts[k + 2] - level;
+      }
+    }
+    at[N] = m;
+    const cut = [];
+    // the long walls that the map draws along the grid, in cells: { upright, at, from, to }
+    const drawn = [];
+    for (const r of own)
+      r.forEach((p, i) => {
+        const q = r[(i + 1) % r.length],
+          [du, dv] = [q[0] - p[0], q[1] - p[1]],
+          L = hyp(du, dv);
+        if (L < 3) return;
+        if (Math.abs(du) < 0.1 * L) drawn.push({ upright: true, at: ((p[0] + q[0]) / 2 - u0) / c, from: (Math.min(p[1], q[1]) - v0) / c, to: (Math.max(p[1], q[1]) - v0) / c });
+        else if (Math.abs(dv) < 0.1 * L) drawn.push({ upright: false, at: ((p[1] + q[1]) / 2 - v0) / c, from: (Math.min(p[0], q[0]) - u0) / c, to: (Math.max(p[0], q[0]) - u0) / c });
+      });
+    // A small piece of a house whose points lie on no flat faces is mostly a porch under a tree. It is one plain roof: on a slope
+    // where its cells lie on one, and level where they do not
+    const plain = (list) => {
+      const hs = list.map((i) => top[i]).filter((h) => h === h).sort((x, y) => x - y);
+      if (hs.length < 3) return null;
+      let P = [pick(hs, 0.5), 0, 0],
+        rms = 9;
+      for (let round = 0; round < 4; round++) {
+        let [w, wu, wv, wz, uu, uv, vv, uz, vz, ee] = [0, 0, 0, 0, 0, 0, 0, 0, 0, 0];
+        for (const i of list) {
+          const [u, v, z] = [(i % nu) + 0.5, ((i / nu) | 0) + 0.5, top[i]];
+          if (z !== z) continue;
+          const e = z - P[0] - P[1] * u - P[2] * v,
+            g = round ? 1 / (1 + (e / 0.3) ** 2) ** 2 : 1;
+          w += g;
+          wu += g * u;
+          wv += g * v;
+          wz += g * z;
+          uu += g * u * u;
+          uv += g * u * v;
+          vv += g * v * v;
+          uz += g * u * z;
+          vz += g * v * z;
+          ee += g * e * e;
+        }
+        rms = Math.sqrt(ee / w);
+        const [mu, mv, mz] = [wu / w, wv / w, wz / w],
+          [a, b, d, e, f] = [uu / w - mu * mu, uv / w - mu * mv, vv / w - mv * mv, uz / w - mu * mz, vz / w - mv * mz],
+          det = a * d - b * b;
+        if (round === 3 || !(det > 1e-4 * (a + d) * (a + d))) break;
+        const [B, C] = [(e * d - f * b) / det, (a * f - b * e) / det];
+        P = [mz - B * mu - C * mv, B, C];
+      }
+      // a slope of 6 to 50 degrees that holds the cells well. Else the piece is level, at the height of most of it
+      const steep = hyp(P[1], P[2]) / c;
+      if (!(rms < 0.3 && steep > 0.1 && steep < 1.2)) P = [pick(hs, 0.5), 0, 0];
+      const face = new Int32Array(N).fill(-1);
+      for (const i of list) face[i] = 0;
+      return { face, planes: [P], bodies: [[0]], share: 1 };
+    };
+    let fresh = Math.max(-1, ...parts.map((p) => p.id)) + 1;
+    for (const p of parts) {
+      let found = facets({ nu, nv, c, at, PU, PV, PZ }, p.list, { dirs: dirs.length ? dirs : [0], least: Math.max(12, Math.round(2.5 / (c * c))), guess: top, walls: drawn });
+      if ((!found || found.share < 0.6) && c < 0.6 && p.list.length * c * c < 80) found = plain(p.list);
+      if (!found || found.share < 0.6) {
+        cut.push(p);
+        continue;
+      }
+      found.bodies.forEach((faces, k) => {
+        const id = k ? fresh++ : p.id,
+          list = p.list.filter((i) => faces.includes(found.face[i]));
+        for (const i of list) lab[i] = id;
+        cut.push({ id, list });
+        flat.set(id, found);
+      });
+    }
+    parts = cut;
+  }
+
   // ---------- smooth roofs ----------
   // Each cell takes its height from the plane that fits the cells around it. The cells at the edge of a piece also hold points of the wall
   // and the ground, so their own height does not count: the roof runs on to its edge. What stands out of the roof is a chimney or a machine
-  const even = (list, mine) => {
+  const even = (list, mine, faces) => {
     const h = new Float32Array(N).fill(NaN),
       core = new Set(list.filter((i) => steps(i).length === 4 && steps(i).every(mine))),
-      use = core.size > 0.25 * list.length ? core : new Set(list);
+      use = core.size > 0.25 * list.length ? core : new Set(list),
+      on = faces && surface({ n: nu, face: faces.face, planes: faces.planes });
     for (const i of list) {
+      if (on) {
+        // a roof of flat faces has the height of its face
+        h[i] = on((i % nu) + 0.5, ((i / nu) | 0) + 0.5)[0];
+        continue;
+      }
       const u = i % nu,
         v = (i / nu) | 0;
       let near = [];
@@ -547,14 +915,18 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
       const group = [i];
       seen.add(i);
       for (let q = 0; q < group.length && group.length < 60; q++) for (const j of steps(group[q])) if (!seen.has(j) && mine(j) && top[j] - h[j] > 0.5) seen.add(j), group.push(j);
-      const size = group.length * c * c;
-      if (size > 0.5 && size < 9 && group.length < 24) {
+      const size = group.length * c * c,
+        // at a step between two faces, the laser saw the wall of the higher roof. That is no chimney
+        step = on && group.some((j) => [-1, 1, -nu, nu, -nu - 1, -nu + 1, nu - 1, nu + 1].some((d) => faces.face[j + d] >= 0 && faces.face[j + d] !== faces.face[j] && Math.abs(h[j + d] - h[j]) > 0.8)),
+        // one cell alone is a chimney only when it stands high
+        high = group.length > 1 || top[i] - h[i] > 1.5;
+      if (size > 0.5 && size < 9 && group.length < 24 && !step && high) {
         const us = group.map((j) => j % nu),
           vs = group.map((j) => (j / nu) | 0),
           span = (g) => Math.max(...g) - Math.min(...g) + 1;
         if (Math.max(span(us), span(vs)) * c < 4.5)
           bumps.push({ at: back([u0 + (us.reduce((s, q) => s + q, 0) / us.length + 0.5) * c, v0 + (vs.reduce((s, q) => s + q, 0) / vs.length + 0.5) * c]).map((q) => +q.toFixed(1)), size: [span(us), span(vs)].map((q) => +(q * c * 0.85).toFixed(1)), top: +Math.max(...group.map((j) => top[j])).toFixed(1) });
-      } else if (size >= 9) for (const j of group) h[j] = top[j]; // too big for a chimney: the edge of a sail, a wall on the roof
+      } else if (size >= 9 && !on) for (const j of group) h[j] = top[j]; // too big for a chimney: the edge of a sail, a wall on the roof
     }
     // a big roof can hold a hundred machines: the largest ones are enough
     return { h, bumps: bumps.sort((p, q) => q.size[0] * q.size[1] - p.size[0] * p.size[1]).slice(0, 12) };
@@ -636,12 +1008,124 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
       }
       if (kept > 0.97 * p.list.length || kept < 0.2 * p.list.length) core = null;
     }
-    const { h, bumps } = even(p.list, mine);
-    out.push({ p, h, lo, hi, mid, floats, core, bumps, bed: beds.length ? pick(beds, 0.5) : 0, deep, size: p.list.length * c * c, share });
+    const faces = flat.get(p.id),
+      { h, bumps } = even(p.list, mine, faces),
+      // the heights of a piece with flat faces are those of its faces: no chimney and no branch counts
+      even_ = faces && p.list.map((i) => h[i]).sort((x, y) => x - y),
+      [lo_, hi_, mid_] = faces ? [even_[0], even_[even_.length - 1], pick(even_, 0.5)] : [lo, hi, mid];
+    // Do the faces make one whole roof? They do when they all meet, with no wall between two of them, and when they lie where the
+    // laser saw the roof
+    let inner = 0,
+      seen = 0,
+      off = 0;
+    if (faces)
+      for (const i of p.list) {
+        for (const j of [(i + 1) % nu ? i + 1 : -1, i + nu]) {
+          if (j < 0 || j >= N || lab[j] !== p.id || faces.face[j] === faces.face[i]) continue;
+          const [A, B] = [faces.planes[faces.face[i]], faces.planes[faces.face[j]]],
+            [u, v] = [((i % nu) + (j % nu)) / 2 + 0.5, (((i / nu) | 0) + ((j / nu) | 0)) / 2 + 0.5];
+          if (Math.abs(A[0] + A[1] * u + A[2] * v - B[0] - B[1] * u - B[2] * v) >= 0.3 + 0.8 * hyp(A[1] - B[1], A[2] - B[2])) inner++;
+        }
+        if (count[i + 1] > count[i]) {
+          seen++;
+          if (Math.abs(top[i] - h[i]) > 0.7) off++;
+        }
+      }
+    out.push({ p, h, lo: lo_, hi: hi_, mid: mid_, floats, core, bumps, faces, whole: !!faces && inner < 3 && off < 0.3 * seen, bed: beds.length ? pick(beds, 0.5) : 0, deep, size: p.list.length * c * c, share });
   }
   const closed = (r) => [...r, r[0]],
     walls = union(...place.target.map((p) => [p.map(closed)]), ...place.parts.map((p) => [[closed(p.rings[0])]]));
   const by = new Map(out.map((o) => [o.p.id, o]));
+  // ---------- a tidy roof ----------
+  // A house fills the view, so one cell of its scan is wide in the clay. A roof that the scan does not show clearly would be molded with
+  // every doubt in it: a wall where two faces miss each other, a box where a dormer stands. Such a piece gets the roof that a mapped
+  // building gets: it climbs from every wall at one pitch, as a hip roof does. The scan tells how high its eave lies and how steep it
+  // is. Where a taller piece stands against a wall, the roof runs into that piece
+  const coarse = c / R > 0.02,
+    tidy = (o, rings) => {
+      const inside = (x, y) => rings.reduce((t, r) => t !== inRing(r, x, y), false),
+        lines = [];
+      for (const r of rings) {
+        // each side of the ring: [its length, whether the piece lies at its left, whether a taller piece stands against it]
+        const sides = r.map((p, k) => {
+          const q = r[(k + 1) % r.length],
+            L = hyp(q[0] - p[0], q[1] - p[1]);
+          if (L < 0.05) return [0, false, false];
+          const m = [(p[0] + q[0]) / 2, (p[1] + q[1]) / 2],
+            left = inside(m[0] - ((q[1] - p[1]) / L) * 0.1, m[1] + ((q[0] - p[0]) / L) * 0.1),
+            [a, b] = left ? [p, q] : [q, p],
+            // the cell just outside this wall
+            [u, v] = turn([m[0] + ((b[1] - a[1]) / L) * 0.75 * c, m[1] - ((b[0] - a[0]) / L) * 0.75 * c]),
+            [i, j] = [Math.floor((u - u0) / c), Math.floor((v - v0) / c)],
+            t = i >= 0 && j >= 0 && i < nu && j < nv ? by.get(lab[j * nu + i]) : null;
+          return [L, left, !!(t && t !== o && t.mid > o.mid + 0.5)];
+        });
+        // The eaves are the sides of the piece without the small steps and bays of its walls: a roof that climbs from every short
+        // side has a ridge or a valley at each of them, and its top is a field of bumps. An eave has the piece at its left
+        const keep = calm(r, 1);
+        keep.forEach((a, n) => {
+          const b = keep[(n + 1) % keep.length];
+          let [all, lefts, tall] = [0, 0, 0],
+            k = a;
+          do {
+            const [L, left, taller] = sides[k];
+            all += L;
+            if (left) lefts += L;
+            if (taller) tall += L;
+            k = (k + 1) % r.length;
+          } while (k !== b);
+          if (all < 0.05 || tall > 0.5 * all) return;
+          const [p, q] = lefts > 0.5 * all ? [r[a], r[b]] : [r[b], r[a]];
+          if (hyp(q[0] - p[0], q[1] - p[1]) > 0.05) lines.push([p[0], p[1], q[0], q[1]]);
+        });
+      }
+      const far = (x, y) => {
+          let d = 1e9;
+          for (const [x1, y1, x2, y2] of lines) {
+            const [ex, ey] = [x2 - x1, y2 - y1],
+              t = clamp(((x - x1) * ex + (y - y1) * ey) / (ex * ex + ey * ey), 0, 1);
+            d = Math.min(d, hyp(x - x1 - t * ex, y - y1 - t * ey));
+          }
+          return d;
+        },
+        cells = o.p.list.filter((i) => count[i + 1] > count[i]),
+        ds = cells.map((i) => far(...back([u0 + ((i % nu) + 0.5) * c, v0 + (((i / nu) | 0) + 0.5) * c]))),
+        zs = cells.map((i) => top[i]),
+        sorted = [...zs].sort((x, y) => x - y),
+        reach = ds.length ? Math.max(...ds) : 0;
+      let [eave, pitch, cap] = [sorted.length ? pick(sorted, 0.5) : o.mid, 0, pick(sorted, 0.985) ?? o.hi];
+      if (lines.length && cells.length > 5) {
+        eave = pick(sorted, 0.12);
+        pitch = Math.max(0, (pick(sorted, 0.9) - eave) / Math.max(c, pick([...ds].sort((x, y) => x - y), 0.9)));
+        for (let round = 0; round < 6; round++) {
+          // a line through the heights, by how far they lie from the eave. A height far from the line counts little: the ground
+          // beside a wall, a chimney, a branch
+          let [w0, wd, wdd, wz, wdz] = [0, 0, 0, 0, 0];
+          cells.forEach((_, k) => {
+            const m = eave + pitch * ds[k];
+            // on the flat top of a roof that is cut off, the way to the eave tells nothing
+            if (m > cap + 0.8) return;
+            const e = (zs[k] - m) / 0.35,
+              w = 1 / (1 + e * e);
+            w0 += w;
+            wd += w * ds[k];
+            wdd += w * ds[k] * ds[k];
+            wz += w * zs[k];
+            wdz += w * ds[k] * zs[k];
+          });
+          const det = w0 * wdd - wd * wd;
+          if (!(det > 1e-6) || w0 < 3) break;
+          pitch = clamp((w0 * wdz - wd * wz) / det, 0, 1.7);
+          eave = (wz - pitch * wd) / w0;
+        }
+        // under about five degrees, a roof is flat
+        if (pitch < 0.09) [eave, pitch] = [pick(sorted, 0.5), 0];
+      }
+      // A roof that would climb far above all that the laser saw is cut off there: it has a flat top. Else it comes to a ridge
+      const peak = eave + pitch * reach;
+      if (peak < cap + 0.8) cap = peak;
+      return { lo: eave, hi: Math.max(eave, cap), roof: { eave: +eave.toFixed(2), pitch: +pitch.toFixed(3), top: +Math.max(eave, cap).toFixed(2), lines: pitch ? lines.map((l) => l.map((q) => +q.toFixed(2))) : [] } };
+    };
   for (const o of out) {
     // a lower piece goes on under a taller one, so no gap opens between them. Under a floating one it goes on for a long way
     const mask = new Uint8Array(N);
@@ -653,7 +1137,7 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
       for (const i of edge)
         for (const j of steps(i)) {
           const t = by.get(lab[j]);
-          if (mask[j] || !t || t === o || t.mid < o.mid + 0.5 || (d > 1 && !t.floats) || (o.floats && !t.floats && d > 1)) continue;
+          if (mask[j] || !t || t === o || t.mid < o.mid + 0.5 || (d > 2 && !t.floats) || (o.floats && !t.floats && d > 2)) continue;
           mask[j] = 1;
           next.push(j);
         }
@@ -672,7 +1156,7 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
           edge = next;
         }
         const rs = contour(boxed(g, nu, nv, 1), nu, nv)
-          .map((r) => plain(r, 0.42))
+          .map((r) => (stadium ? plain(r, 0.42) : straight(plain(r, 0.42), dirs)))
           .filter((r) => r.length > 2 && Math.abs(area(r)) * c * c > 3);
         if (!rs.length) return [];
         const outer = rs.filter((r) => area(r) > 0),
@@ -697,8 +1181,60 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
       us = uv.map((r) => (r[0] - u0) / c),
       vs = uv.map((r) => (r[1] - v0) / c),
       [a0, a1, b0, b1] = [Math.max(0, Math.min(...us) - 5), Math.min(nu, Math.max(...us) + 5), Math.max(0, Math.min(...vs) - 5), Math.min(nv, Math.max(...vs) + 5)].map(Math.round),
-      heights = [];
-    for (let v = b0; v < b1; v++) for (let u = a0; u < a1; u++) heights.push(+((o.h[v * nu + u] === o.h[v * nu + u] ? o.h[v * nu + u] : o.lo)).toFixed(2));
+      heights = [],
+      // A roof of the size of a house that came out as many small faces is a roof that the scan does not show clearly either: trees
+      // hang over it, or it has more parts than the cells can tell apart. It would be molded as a field of bumps and short walls
+      crowded = !!o.faces && o.size < 700 && new Set(o.p.list.map((i) => o.faces.face[i])).size > 4 + o.size / 60,
+      neat = (coarse || crowded) && !stadium && !o.floats && !o.core && !o.whole ? tidy(o, rings) : null;
+    let roof = neat ? neat.roof : null;
+    if (neat) [o.lo, o.hi, o.bumps] = [neat.lo, neat.hi, []];
+    else if (o.faces) {
+      // The faces of this piece, on the cells of its own box. Beyond the piece the nearest face goes on: under an eave, and under a taller piece
+      const ids = [...new Set(o.p.list.map((i) => o.faces.face[i]))],
+        w = a1 - a0,
+        f = new Int16Array(w * (b1 - b0)).fill(-1);
+      const own = [];
+      for (const i of o.p.list) {
+        const u = (i % nu) - a0,
+          v = ((i / nu) | 0) - b0;
+        if (u < 0 || v < 0 || u >= w || v >= b1 - b0) continue;
+        f[v * w + u] = ids.indexOf(o.faces.face[i]);
+        own.push(v * w + u);
+      }
+      // Each cell beyond the piece has the face of the cell of the piece that lies nearest: the roof behind the nearest wall. A face that
+      // is carried on along the wall of another roof would look like a step in that roof. Where two faces are equally near, the one that
+      // counts there: the lower one past a ridge, the higher one past a valley or beside a wall
+      const brink = own.filter((k) => [k % w ? k - 1 : -1, (k + 1) % w ? k + 1 : -1, k - w, k + w].some((j) => j >= 0 && j < f.length && f[j] < 0)),
+        // the height of the face of cell e in the middle of cell k
+        z = (k, e) => {
+          const P = o.faces.planes[ids[f[e]]];
+          return P[0] + P[1] * ((k % w) + a0 + 0.5) + P[2] * (((k / w) | 0) + b0 + 0.5);
+        },
+        near = new Int32Array(f.length).fill(-1);
+      for (let k = 0; k < f.length; k++) {
+        if (f[k] >= 0) continue;
+        let [a, least] = [-1, Infinity];
+        for (const b of brink) {
+          const d = ((k % w) - (b % w)) ** 2 + (((k / w) | 0) - ((b / w) | 0)) ** 2;
+          if (d < least) [a, least] = [b, d];
+          else if (d === least && f[b] !== f[a]) {
+            const ridge = z(a, a) <= z(a, b) && z(b, b) <= z(b, a);
+            if (ridge ? z(k, b) < z(k, a) : z(k, b) > z(k, a)) a = b;
+          }
+        }
+        near[k] = a;
+      }
+      for (let k = 0; k < f.length; k++) if (near[k] >= 0) f[k] = f[near[k]];
+      // written as runs: how many cells, which face
+      const runs = [];
+      for (let k = 0; k < f.length; ) {
+        let e = k;
+        while (e < f.length && f[e] === f[k]) e++;
+        runs.push(e - k, f[k]);
+        k = e;
+      }
+      roof = { planes: ids.map((k) => [+(o.faces.planes[k][0] + o.faces.planes[k][1] * a0 + o.faces.planes[k][2] * b0).toFixed(3), +o.faces.planes[k][1].toFixed(4), +o.faces.planes[k][2].toFixed(4)]), faces: runs };
+    } else for (let v = b0; v < b1; v++) for (let u = a0; u < a1; u++) heights.push(+((o.h[v * nu + u] === o.h[v * nu + u] ? o.h[v * nu + u] : o.lo)).toFixed(2));
     const cu = o.p.list.reduce((s, i) => s + (i % nu), 0) / o.p.list.length,
       cv = o.p.list.reduce((s, i) => s + ((i / nu) | 0), 0) / o.p.list.length;
     o.part = {
@@ -711,7 +1247,8 @@ export function relief(pts, place, { most = 34, detail = 1 } = {}) {
       ...(core?.length && { core, bed: +o.bed.toFixed(1), deep: +o.deep.toFixed(1) }),
       air: +o.share.toFixed(2),
       ...(o.bumps.length && { bumps: o.bumps }),
-      grid: { turn: +a.toFixed(5), u: +(u0 + a0 * c).toFixed(2), v: +(v0 + b0 * c).toFixed(2), c: +c.toFixed(3), n: a1 - a0, h: heights },
+      grid: { turn: +a.toFixed(5), u: +(u0 + a0 * c).toFixed(2), v: +(v0 + b0 * c).toFixed(2), c: +c.toFixed(3), n: a1 - a0, ...(roof ? { m: b1 - b0 } : { h: heights }) },
+      ...(roof && { roof }),
     };
   }
 
@@ -742,6 +1279,60 @@ export function heightAt({ turn, u, v, c, n, h }, x, y) {
     t = q - j,
     k = j * n + i;
   return (h[k] * (1 - s) + h[k + 1] * s) * (1 - t) + (h[k + n] * (1 - s) + h[k + n + 1] * s) * t;
+}
+
+/**
+ * The height of a scanned piece at any place: (x, y) in metres => metres. A piece with flat faces has straight edges between them.
+ * With `steps`, the answer is [height, other, far, face]: where the roof steps up or down inside the piece, `other` is the height of the
+ * roof at the other side of that step, and `far` tells how many metres away the step is. With no step close by, `other` is the height
+ * itself. `face` is the number of the flat face that the height lies on, and the function has `fall(face)`: how much that face climbs
+ * per metre to the east and to the north. A piece without flat faces has neither.
+ * (x, y, fx, fy) asks for the roof that lies at (fx, fy), carried on to (x, y): that is how an eave hangs out past its wall.
+ * A tidy roof has `roof.lines`, its eaves: it climbs from the nearest of them at `roof.pitch`, from `roof.eave` up to `roof.top`.
+ */
+export function topOf(part, steps = false) {
+  const g = part.grid;
+  if (!part.roof)
+    return (x, y) => {
+      const h = heightAt(g, x, y);
+      return steps ? [h, h, 99] : h;
+    };
+  if (part.roof.lines) {
+    const { eave, pitch, top, lines } = part.roof,
+      // how far a spot lies from the nearest eave, in metres: below zero at the outer side of that eave, where the roof hangs over
+      far = (x, y) => {
+        let [d, side] = [1e9, 1];
+        for (const [x1, y1, x2, y2] of lines) {
+          const [ex, ey] = [x2 - x1, y2 - y1],
+            t = clamp(((x - x1) * ex + (y - y1) * ey) / (ex * ex + ey * ey), 0, 1),
+            [dx, dy] = [x - x1 - t * ex, y - y1 - t * ey],
+            e = hyp(dx, dy);
+          if (e < d) [d, side] = [e, ex * dy - ey * dx < 0 ? -1 : 1];
+        }
+        return lines.length ? d * side : 0;
+      };
+    // An eave is a level line: outside its eaves the roof runs level, over a bay that stands out from the wall and where it hangs
+    // over its walls. A roof that went on down there would have an edge that dips at every bay
+    return (x, y) => {
+      const h = Math.min(top, eave + pitch * Math.max(0, far(x, y)));
+      return steps ? [h, h, 99, 0] : h;
+    };
+  }
+  const face = new Int16Array(g.n * g.m),
+    runs = part.roof.faces;
+  for (let k = 0, i = 0; k < runs.length; k += 2) face.fill(runs[k + 1], i, (i += runs[k]));
+  const on = surface({ n: g.n, face, planes: part.roof.planes }),
+    ca = Math.cos(g.turn),
+    sa = Math.sin(g.turn);
+  const top = (x, y, fx = x, fy = y, floor = null) => {
+    const [h, f, other, far, tall, own] = on((x * ca + y * sa - g.u) / g.c, (-x * sa + y * ca - g.v) / g.c, (fx * ca + fy * sa - g.u) / g.c, (-fx * sa + fy * ca - g.v) / g.c, floor);
+    return steps ? [h, other, far * g.c, f, tall, own] : h;
+  };
+  top.fall = (f) => {
+    const [, B, C] = part.roof.planes[f];
+    return [(B * ca - C * sa) / g.c, (B * sa + C * ca) / g.c];
+  };
+  return top;
 }
 
 const ringArea = (r) => Math.abs(area(r)),

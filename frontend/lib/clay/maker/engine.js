@@ -213,15 +213,19 @@ async function work(order, place, onShape, light) {
     // nor does a shape that no look card can describe: a stadium bowl, or a building that is all roof
     // nor does a shape that a laser measured from the air (see ../scan.js)
     scanned = !place.crafted && place.scan?.parts?.length > 0,
-    free = scanned || (!place.crafted && (arena(place) || allRoof(place.tags))),
+    unusual = !place.crafted && (arena(place) || allRoof(place.tags)),
+    free = scanned || unusual,
     asMapped = !!(place.crafted || place.parts.length > 1 || free) && (!own || free || keepsShape(place, own)),
+    // A measured building keeps the look that it has without the scan: its colors, its walls of brick or siding, its kind of windows.
+    // So only the shape changes when the scan arrives. A building that the map draws piece by piece has no look card to keep
+    style = scanned && !unusual && place.parts.length < 2 ? look : null,
     picked = backdrop(look, place.id),
     paper = hex(order.paper) || hex(place.paper) || picked.paper,
     base = hex(order.base) || hex(place.base) || picked.slab,
     // the base of a home shows only the number, like the plate at the door. A picture of it does not tell the street
     plate = look.type === 'house' && place.address && place.name === place.address ? place.number : undefined,
     name = short(order.name ?? plate ?? place.name ?? place.tags.name ?? '');
-  const made = build(place, { name, font: bagel(), slab: base, look: asMapped ? null : look, paint: asMapped ? own : null }),
+  const made = build(place, { name, font: bagel(), slab: base, look: asMapped ? null : look, paint: asMapped ? own : null, style }),
     mesh = await join(made).catch((e) => {
       if (/WebAssembly/.test(e.message))
         throw fault('blocked', "The page's security policy blocks WebAssembly. Add 'wasm-unsafe-eval' to its script-src.");

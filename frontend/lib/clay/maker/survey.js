@@ -113,19 +113,32 @@ export async function chart(ept, page, place, { per = 6 } = {}) {
     seen.push({ key, points, share });
     if (s / ept.span / at.per > fine) for (let i = 0; i < 8; i++) stack.push(`${depth + 1}-${2 * x + (i & 1)}-${2 * y + ((i >> 1) & 1)}-${2 * z + (i >> 2)}`);
   }
-  // A box with no smaller box below it holds the finest points there are for its space, so those come first. The top of a tall tower
-  // is such a box high in the air, at a level above the crowded boxes on the ground. Then one level of parents at a time,
-  // until each cell of the clay grid has enough points. A box with next to none of its ground on the place is not worth its download
+  // A box holds the finest points there are for the ground that no smaller box covers, so such boxes come first. Most of them have
+  // nothing below them at all: the top of a tall tower is such a box high in the air, at a level above the crowded boxes on the ground.
+  // Where a survey is thinner, a box has smaller boxes under only some of its four quarters, and its own points are all there is for
+  // the others. Without it, a square of the place has no points. Then one level of parents at a time, until each cell of the clay
+  // grid has enough points. A box with next to none of its ground on the place is not worth its download
   let files = seen.filter((n) => n.share >= 0.005);
   const by = new Map(files.map((n) => [n.key, n])),
+    below = (n, quarter) => {
+      const [depth, x, y, z] = n.key.split('-').map(Number);
+      return [0, 1].map((up) => by.get(`${depth + 1}-${2 * x + (quarter & 1)}-${2 * y + (quarter >> 1)}-${2 * z + up}`)).filter(Boolean);
+    },
+    bare = (n) => {
+      const [depth, x, y] = n.key.split('-').map(Number),
+        s = size / 2 ** (depth + 1);
+      for (let q = 0; q < 4; q++) {
+        const x0 = b[0] + (2 * x + (q & 1)) * s,
+          y0 = b[1] + (2 * y + (q >> 1)) * s,
+          on = Math.max(0, Math.min(box[2], x0 + s) - Math.max(box[0], x0)) * Math.max(0, Math.min(box[3], y0 + s) - Math.max(box[1], y0));
+        if (on >= 0.005 * s * s && !below(n, q).length) return true;
+      }
+      return false;
+    },
     rank = (n) => {
       if (n.rank == null) {
-        const [depth, x, y, z] = n.key.split('-').map(Number);
         n.rank = 0;
-        for (let i = 0; i < 8; i++) {
-          const child = by.get(`${depth + 1}-${2 * x + (i & 1)}-${2 * y + ((i >> 1) & 1)}-${2 * z + (i >> 2)}`);
-          if (child) n.rank = Math.max(n.rank, 1 + rank(child));
-        }
+        if (!bare(n)) for (let q = 0; q < 4; q++) for (const child of below(n, q)) n.rank = Math.max(n.rank, 1 + rank(child));
       }
       return n.rank;
     };

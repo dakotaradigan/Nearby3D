@@ -16,6 +16,52 @@ export const tokens = (row) =>
       return m ? Array(Math.min(+m[1] || 1, 24)).fill(m[2]) : [];
     });
 
+/** Rows pressed into a wall with a tool: siding, shingles or bricks. @returns (y) => how deep the tool went in at that height */
+export const pressed = (material) => {
+  const rows = { siding: 0.034, shingle: 0.042, brick: 0.03 }[material] || 0;
+  return (y) => {
+    if (!rows) return 0;
+    const k = (((y / rows) % 1) + 1) % 1;
+    return material === 'brick' ? (k < 0.16 ? 0.0028 : 0) : (k - 0.5) * 0.0062;
+  };
+};
+
+/** A flag on a pole, at a place on the ground. It flies a little to the side of the direction A. */
+export function flagAt({ add, put, shape, PAL, G }, x, z, A) {
+  const o = { stage: 8, order: 5 };
+  add(
+    'flag',
+    put(
+      shape(
+        'pole',
+        (X, Y, Z) =>
+          Math.min(capsule(X, Y, Z, [0, -0.02, 0], [0, 0.4, 0], 0.0085), sphere(X, Y - 0.41, Z, 0.016), rbox(X, Y, Z, 0.03, 0.012, 0.03, 0.006)) +
+          lumps(X, Y, Z) * 0.4,
+        [-0.05, -0.04, -0.05, 0.05, 0.44, 0.05],
+        0.0072,
+      ),
+      [x, G, z],
+    ),
+    PAL.trim,
+    o,
+  );
+  add(
+    'flag',
+    put(
+      shape(
+        'cloth',
+        (X, Y, Z) => rbox(X - 0.07, Y - 0.345, Z - Math.sin(X * 42) * 0.011 * (X / 0.14), 0.066, 0.042, 0.0055, 0.005) * 0.8,
+        [-0.01, 0.28, -0.03, 0.16, 0.41, 0.03],
+        0.0062,
+      ),
+      [x, G, z],
+      A - 0.35,
+    ),
+    '#d8574a',
+    { ...o, order: 5.3 },
+  );
+}
+
 export function mold(look, kit) {
   const { add, put, shape, PAL, tone, rand, G, S, R, ring, front, neighbours, heightM, windowAt, font } = kit;
   const col = (c, d) => tone(c) || d;
@@ -157,12 +203,7 @@ export function mold(look, kit) {
   const box = (F_, y, Y, o) => [F_.box[0] - o, y, F_.box[1] - o, F_.box[2] + o, Y, F_.box[3] + o],
     topD = Math.max(D, rf.form === 'dome' ? Math.min(hw, hd) : 0, ...g.map((q) => q.h), 0);
   // siding, shingles and bricks: rows pressed in with a tool
-  const rows = { siding: 0.034, shingle: 0.042, brick: 0.03 }[look.wall?.material] || 0,
-    press = (y) => {
-      if (!rows) return 0;
-      const k = (((y / rows) % 1) + 1) % 1;
-      return look.wall.material === 'brick' ? (k < 0.16 ? 0.0028 : 0) : (k - 0.5) * 0.0062;
-    },
+  const press = pressed(look.wall?.material),
     // flat stones in rows, each one a little thicker or thinner than the next
     stones = (x, y, z) => {
       const i = Math.floor(y / 0.026),
@@ -1188,41 +1229,7 @@ export function mold(look, kit) {
     for (let u = -0.7; u <= 0.7; u += 0.07)
       for (let v = -0.4; v <= 0.3; v += 0.07) if (Math.abs(u) > 0.13) spots.push([Math.hypot(u, v - 0.13) + (u > 0 ? 0.05 : 0), du + u, line + v]);
     const [, u, v] = spots.sort((p, q) => p[0] - q[0]).find((p) => free(...W(p[1], p[2]))) || [];
-    if (u !== undefined) {
-      const [x, z] = W(u, v);
-      const o = { stage: 8, order: 5 };
-      add(
-        'flag',
-        put(
-          shape(
-            'pole',
-            (X, Y, Z) =>
-              Math.min(capsule(X, Y, Z, [0, -0.02, 0], [0, 0.4, 0], 0.0085), sphere(X, Y - 0.41, Z, 0.016), rbox(X, Y, Z, 0.03, 0.012, 0.03, 0.006)) +
-              lumps(X, Y, Z) * 0.4,
-            [-0.05, -0.04, -0.05, 0.05, 0.44, 0.05],
-            0.0072,
-          ),
-          [x, G, z],
-        ),
-        PAL.trim,
-        o,
-      );
-      add(
-        'flag',
-        put(
-          shape(
-            'cloth',
-            (X, Y, Z) => rbox(X - 0.07, Y - 0.345, Z - Math.sin(X * 42) * 0.011 * (X / 0.14), 0.066, 0.042, 0.0055, 0.005) * 0.8,
-            [-0.01, 0.28, -0.03, 0.16, 0.41, 0.03],
-            0.0062,
-          ),
-          [x, G, z],
-          A - 0.35,
-        ),
-        '#d8574a',
-        { ...o, order: 5.3 },
-      );
-    }
+    if (u !== undefined) flagAt(kit, ...W(u, v), A);
   }
   return { height: y1 + topD, F, door: W(du, walk), wall: { ring: body, top: () => y1, flat, storey: fh, floor: y0 } };
 }
