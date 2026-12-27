@@ -186,106 +186,132 @@ function reader() {
 }
 const flown = { store: "USGS", name: "Made_Up_2021", year: 2021 }, numbers = { files: 1, read: 10061, here: 6187, cover: 0.96, height: 7.9 };
 
-test("a building shows the shape of the map at once, and its measured shape when the laser scan is read", async () => {
-  const scan = { ...(await measured()), from: flown }, kept = new Map(), { reads, read } = reader();
-  const { host, view, states, count } = await start({ place: home, scan: { read, get: id => kept.get(id), set: (id, value) => kept.set(id, value) } });
-  const said = from => states.slice(from).map(state => state.status).filter(status => status !== "ready");
-  assert.deepEqual(view.current.facts.measured, [], "the clay stands before a scan is asked for");
+/** A clay place that waits for a scan: the states that it tells, and what a test asks of them. */
+function told() {
+  const states = [], count = status => states.filter(state => state.status === status).length;
+  return { states, count, said: from => states.slice(from).map(state => state.status).filter(status => status !== "ready"), last: status => states.findLast(state => state.status === status) };
+}
+
+test("a building waits for its laser scan, and is molded one time with its measured shape", async () => {
+  const scan = { ...(await measured()), from: flown }, kept = new Map(), { reads, read } = reader(), { states, count, said, last } = told();
+  const starting = start({ place: home, scan: { read, get: id => kept.get(id), set: (id, value) => kept.set(id, value) }, onState: state => states.push(state) });
   await until(() => reads.length, "the reader");
-  assert.deepEqual(said(), ["molding", "sculpting", "measuring", "measuring"]);
+  assert.deepEqual(said(), ["molding", "measuring", "measuring"], "no clay stands while the scan is read");
   assert.deepEqual(states.filter(state => state.status === "measuring").map(state => [state.bytes, state.message]),
     [[0, "Looking for a laser scan of this building."], [1500000, "Reading a laser scan of this building: 1.5 MB."]]);
-  assert.equal(reads[0].place, view.current.place);
-
-  // another building comes first: nobody waits for the first scan any more
-  await view.show({ place: { ...home, id: "next door" } });
-  await until(() => reads.length === 2, "the second reader");
-  assert.equal(reads[0].signal.aborted, true);
-  assert.equal(count("not-measured"), 0, "and nothing more is said about the first building");
-
-  // a person changes a color while the scan is read: the reader goes on, and the color stays when the real shape comes
-  await view.show({ place: view.current.place, look: { wall: { color: "#a34a3a" } } });
-  assert.deepEqual([reads.length, reads[1].signal.aborted, view.current.facts.measured.length], [2, false, 0]);
-  const before = states.length;
-  reads[1].give({ scan, tried: [{ ...flown, ...numbers, ok: true, why: "", mapHeight: 8 }], bytes: 1500000 });
-  await until(() => count("measured"), "the measured shape");
-  assert.deepEqual(said(before), ["molding", "sculpting", "measured"]);
-  assert.equal(states.findLast(state => state.status === "measured").detail, "USGS Made_Up_2021, 2021: read, covers 96% of the outline, 7.9 m high against 8 m on the map. 1.5 MB.");
+  assert.equal(reads[0].place.id, "home");
+  reads[0].give({ scan, tried: [{ ...flown, ...numbers, ok: true, why: "", mapHeight: 8 }], bytes: 1500000 });
+  const { host, view } = await starting;
+  assert.deepEqual(said(), ["molding", "measuring", "measuring", "molding", "sculpting", "measured"]);
+  assert.equal(last("measured").detail, "USGS Made_Up_2021, 2021: read, covers 96% of the outline, 7.9 m high against 8 m on the map. 1.5 MB.");
   assert.deepEqual(view.current.facts.measured.slice(0, 2), ["The shape of the building, in 1 piece", "Heights, up to 8 m"]);
-  assert(view.current.facts.fromMap.includes("The changes you made"));
   assert.deepEqual(view.current.credit.map(({ text }) => text), ["© OpenStreetMap contributors", "Overture Maps", "USGS 3D Elevation Program"]);
-  assert.deepEqual([view.current.place.id, view.current.place.scan.from], ["next door", flown]);
+  assert.deepEqual([view.current.place.id, view.current.place.scan.from], ["home", flown]);
   await pass(12);
-  assert.deepEqual([states.at(-1).status, canvases(host).length, count("error")], ["ready", 1, 0]);
+  assert.deepEqual([states.at(-1).status, canvases(host).length, count("error"), count("sculpting")], ["ready", 1, 0, 1], "the clay is worked one time");
+
+  // a person changes a color: the measured shape stays, and no store is asked
+  const before = states.length;
+  await view.show({ place: view.current.place, look: { wall: { color: "#a34a3a" } } });
+  assert.deepEqual(said(before), ["molding", "sculpting"]);
+  assert.deepEqual([reads.length, view.current.facts.measured.length > 0, view.current.facts.fromMap.includes("The changes you made")], [1, true, true]);
+
+  // another building comes while a scan is read: nobody waits for that scan any more
+  const second = view.show({ place: { ...home, id: "next door" } });
+  await until(() => reads.length === 2, "the second reader");
+  const third = view.show({ place: { ...home, id: "third" } });
+  await assert.rejects(second, { name: "AbortError" });
+  assert.equal(reads[1].signal.aborted, true);
+  await until(() => reads.length === 3, "the third reader");
+  reads[2].give({ scan: null, why: "no-survey" });
+  await third;
+  assert.deepEqual([view.current.place.id, view.current.facts.measured, last("not-measured").reason], ["third", [], "no-survey"]);
 
   // the shape stays on the device, so the next visit has it at once and reads nothing
-  assert.deepEqual([...kept.keys()], ["next door"], "the first building was never measured");
-  const { version, at, scan: held } = kept.get("next door");
+  assert.deepEqual([...kept.keys()].sort(), ["home", "third"], "the second building was never measured");
+  const { version, at, scan: held } = kept.get("home");
   assert.deepEqual([version, held], [SCAN_VERSION, scan]);
   assert(Date.now() - at < 120000);
   const again = states.length;
-  await view.show({ place: { ...home, id: "next door" } });
+  await view.show({ place: { ...home } });
   assert.deepEqual(view.current.facts.measured.slice(0, 1), ["The shape of the building, in 1 piece"]);
   await pass(12);
   assert.deepEqual(said(again), ["molding", "sculpting", "measured"]);
-  assert.equal(states.at(-2).detail, "USGS Made_Up_2021, 2021.");
-  assert.equal(reads.length, 2);
+  assert.equal(last("measured").detail, "USGS Made_Up_2021, 2021.");
+  assert.equal(reads.length, 3);
   view.dispose();
 });
 
 test("a building with no laser scan that fits keeps the shape of the map, and is asked for again only after a month", async () => {
-  const kept = new Map(), { reads, read } = reader(), states = [], count = status => states.filter(state => state.status === status).length;
-  let then = null; // what a person does in the very moment when the page says something
-  const { view } = await start({ place: home, scan: { read, get: async id => kept.get(id), set: async (id, value) => { kept.set(id, value); } }, onState: state => { states.push(state); then?.(state); } });
-  const last = () => states.findLast(state => state.status === "not-measured");
+  const kept = new Map(), { reads, read } = reader(), { states, count, said, last } = told();
+  const starting = start({ place: home, scan: { read, get: async id => kept.get(id), set: async (id, value) => { kept.set(id, value); } }, onState: state => states.push(state) });
   await until(() => reads.length, "the reader");
   // the map says a tower of 30 m, and the laser saw a house: the tower came after the flight
   reads[0].give({ scan: null, why: "differs", tried: [{ ...flown, ...numbers, ok: false, why: "low", mapHeight: 30 }], bytes: 1400000 });
-  await until(() => count("not-measured"), "the answer");
-  assert.deepEqual(last(), { status: "not-measured", message: "The laser scan does not match the map here, so the shape of the map stays.", reason: "differs",
+  const { view } = await starting;
+  assert.deepEqual(last("not-measured"), { status: "not-measured", message: "The laser scan does not match the map here, so the shape of the map stays.", reason: "differs",
     detail: "USGS Made_Up_2021, 2021: low, covers 96% of the outline, 7.9 m high against 30 m on the map. 1.4 MB." });
-  assert.deepEqual([count("molding"), view.current.facts.measured, view.current.place.scan], [1, [], undefined]);
+  assert.deepEqual([said(), view.current.facts.measured, view.current.place.scan], [["molding", "measuring", "measuring", "molding", "sculpting", "not-measured"], [], undefined]);
   assert.deepEqual([kept.get("home").version, kept.get("home").none], [SCAN_VERSION, "differs"]);
 
   // the next visit asks no store, and still says why
   await view.show({ place: { ...home } });
-  await until(() => count("not-measured") === 2, "the kept answer");
-  assert.deepEqual([reads.length, last().reason], [1, "differs"]);
+  assert.deepEqual([reads.length, count("not-measured"), last("not-measured").reason, count("measuring")], [1, 2, "differs", 2]);
 
   // new surveys come a few times a year. A store that does not answer is no reason to wait a month
   kept.get("home").at -= 31 * 864e5;
   const old = { ...kept.get("home") };
-  await view.show({ place: { ...home } });
+  const failing = view.show({ place: { ...home } });
   await until(() => reads.length === 2, "a new try");
   reads[1].fail(Object.assign(new Error("The store of scans answered 503."), { code: "store" }));
-  await until(() => count("not-measured") === 3, "the fault");
-  assert.deepEqual([last().reason, last().message, last().detail], ["store", "The laser scan did not load.", "The store of scans answered 503."]);
+  await failing;
+  assert.deepEqual([count("not-measured"), last("not-measured").reason, last("not-measured").message, last("not-measured").detail], [3, "store", "The laser scan did not load.", "The store of scans answered 503."]);
   assert.deepEqual(kept.get("home"), old);
 
-  // a person changes a color in the very moment when the real shape is worked: the new color and the real shape both come
-  const scan = { ...(await measured()), from: flown };
-  await view.show({ place: { ...home, id: "other" } });
-  await until(() => reads.length === 3, "the third reader");
-  let changed, onTable;
-  then = ({ status }) => {
-    if (status !== "molding") return;
-    then = null;
-    onTable = view.current.place; // still the shape of the map
-    changed = Promise.resolve().then(() => view.show({ place: onTable, look: { wall: { color: "#3a6ea3" } } }));
-  };
-  reads[2].give({ scan, tried: [{ ...flown, ...numbers, ok: true, why: "", mapHeight: 8 }], bytes: 1500000 });
-  await until(() => changed, "the work on the real shape");
-  await changed;
-  assert.deepEqual([onTable.id, onTable.scan], ["other", undefined]);
-  assert.deepEqual([view.current.facts.measured.length > 0, view.current.facts.fromMap.includes("The changes you made"), view.current.look.wall.color], [true, true, "#3a6ea3"]);
-  assert.deepEqual([count("measured"), count("error"), kept.get("other").scan], [1, 0, scan]);
+  // a tower keeps the shape of the map: the map tells its height, so nothing is read
+  await view.show({ place: { ...home, id: "tower", tags: { building: "office", height: "80" } } });
+  assert.deepEqual([reads.length, last("not-measured").reason, last("not-measured").message, kept.has("tower")], [2, "tower", "A laser sees only the roof of a tower, so the shape of the map stays.", false]);
 
   // the place is taken off the page while a scan is read
-  await view.show({ place: { ...home, id: "last" } });
-  await until(() => reads.length === 4, "the last reader");
+  const leaving = view.show({ place: { ...home, id: "last" } });
+  await until(() => reads.length === 3, "the last reader");
   view.dispose();
-  assert.deepEqual([reads[3].signal.aborted, reads[3].signal.reason.name], [true, "AbortError"]);
+  await assert.rejects(leaving);
+  assert.deepEqual([reads[2].signal.aborted, reads[2].signal.reason.name], [true, "AbortError"]);
   assert.equal(count("error"), 0);
+});
+
+test("a laser scan that takes longer than a place waits never works the clay on the table again", async () => {
+  const scan = { ...(await measured()), from: flown }, kept = new Map(), { reads, read } = reader(), { states, count, last } = told();
+  const starting = start({ place: home, scan: { read, patience: 40, get: id => kept.get(id), set: (id, value) => kept.set(id, value) }, onState: state => states.push(state) });
+  await until(() => reads.length, "the reader");
+  const { view } = await starting; // nobody answers: the place goes on with the shape of the map
+  assert.deepEqual([view.current.facts.measured, last("not-measured").reason, last("not-measured").message], [[], "slow", "The laser scan took too long, so the shape of the map stays."]);
+  await pass(12);
+  assert.deepEqual([states.at(-1).status, reads[0].signal.aborted], ["ready", false], "the reader goes on");
+
+  // the scan comes at last: it is kept and said, and the clay stays as it is
+  reads[0].give({ scan, tried: [{ ...flown, ...numbers, ok: true, why: "", mapHeight: 8 }], bytes: 1500000 });
+  await until(() => count("not-measured") === 2, "the late answer");
+  assert.deepEqual([last("not-measured").reason, last("not-measured").message], ["late", "The laser scan is here now. Make this building again to see its real shape."]);
+  await pass(12);
+  assert.deepEqual([count("sculpting"), count("measured"), view.current.facts.measured, view.current.place.scan], [1, 0, [], undefined]);
+  assert.deepEqual(kept.get("home").scan, scan);
+
+  // a person makes the building again: its real shape is there at once
+  await view.show({ place: { ...home } });
+  assert.deepEqual([reads.length, count("sculpting"), count("measured"), view.current.facts.measured.length > 0], [1, 2, 1, true]);
+
+  // a late answer for a place that has left the table is kept, and nothing is said about it
+  const other = view.show({ place: { ...home, id: "other" } });
+  await until(() => reads.length === 2, "the second reader");
+  await other;
+  const quiet = states.length;
+  await view.show({ place: { ...home } });
+  assert.equal(reads[1].signal.aborted, true);
+  await pass(1);
+  assert.deepEqual(states.slice(quiet).filter(state => state.status === "not-measured"), []);
+  view.dispose();
 });
 
 const went = []; // where the home page sent the browser

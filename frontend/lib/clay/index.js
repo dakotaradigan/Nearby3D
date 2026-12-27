@@ -5,7 +5,7 @@ export { findPlaces } from './search.js';
 export { SIGNS } from './signs.js';
 
 /** The version of this package. Show it where a person can see it, so a bug report tells which code ran. */
-export const VERSION = '0.13.0';
+export const VERSION = '0.13.1';
 
 /** Turn what a developer passes in into an order for the maker. */
 function order({ place, latitude, longitude, accuracy, heading, building, name, look, paper, base, tiles }) {
@@ -72,16 +72,21 @@ const style = (node, rules) => Object.assign(node.style, rules);
 
 // Why a place keeps the shape of the map, in words for a person. See `readScan` and `unfit` in scan.js
 const UNMEASURED = {
-  detailed: 'The map draws this building in detail, so no laser scan was read.',
+  detailed: 'The map draws this building piece by piece, so the shape of the map stays.',
+  stadium: 'A laser scan does not show a stadium well, so the shape of the map stays.',
   saver: 'This browser saves data, so no laser scan was read.',
   'no-survey': 'No public laser scan covers this place.',
   'no-points': 'The public laser scans have too few points here.',
   differs: 'The laser scan does not match the map here, so the shape of the map stays.',
   large: 'This place is too large for a laser scan.',
   unbuilt: 'The clay maker could not build this laser scan, so the shape of the map stays.',
+  tower: 'A laser sees only the roof of a tower, so the shape of the map stays.',
+  slow: 'The laser scan took too long, so the shape of the map stays.',
+  late: 'The laser scan is here now. Make this building again to see its real shape.',
   store: 'The laser scan did not load.',
 };
-const DAY = 864e5;
+const DAY = 864e5,
+  PATIENCE = 20000; // how long a place waits for its scan, in milliseconds. A scan is read in 1 to 6 seconds on a good connection
 /** What the reader of scans did, in a line for a bug report. Nothing when no survey was asked. */
 const surveyed = (tried, bytes) =>
   tried.length || bytes
@@ -145,15 +150,15 @@ export async function createClayPlace({
     current = null,
     made = null,
     seen = null,
-    wanted = null, // the options of the place on the table
-    watch = null, // the laser scan of the place on the table: { stop, scan }
-    real = false, // does the clay on the table have a measured shape?
-    broke = '', // why the maker could not build the last scan
+    watch = null, // the reader of the laser scan of the place that is on the table, or on its way there: { stop }
     over = false;
   const keep = scan && typeof scan.get === 'function' && typeof scan.set === 'function' ? scan : null,
     reader = scan && typeof scan.read === 'function' ? scan.read : null,
+    patience = scan && scan.patience >= 0 ? +scan.patience : PATIENCE,
     gone = () => new DOMException('Another place came first.', 'AbortError');
-  const say = (status, message, error, more) => onState({ status, message, ...(error && { error }), ...more });
+  const say = (status, message, error, more) => onState({ status, message, ...(error && { error }), ...more }),
+    /** Why the place on the table has the shape of the map. */
+    tell = (reason = 'store', detail = '') => say('not-measured', UNMEASURED[reason] || UNMEASURED.store, null, { reason, detail });
   /** A table on a canvas of its own. */
   function lay() {
     const next = doc.createElement('canvas');
@@ -241,82 +246,106 @@ export async function createClayPlace({
     making.light.then((light) => made === making && !over && table.warm(memento, light)).catch(() => {});
   };
 
-  /** A place that was measured on this device before gets its real shape at once. `held` learns why a place was not measured the last time. */
-  const recall = (held) => async (all) => {
-    if (!keep || all.place.scan) return all;
+  /** What a new try would only find again is kept, so a building is read once. */
+  const put = async (id, value) => {
     try {
-      const { unfit, SCAN_VERSION } = await import('./scan.js');
-      if (unfit(all.place)) return all;
-      const kept = await keep.get(all.place.id);
-      if (kept?.version !== SCAN_VERSION) return all;
-      if (kept.scan?.parts?.length) return { ...all, place: { ...all.place, scan: kept.scan } };
-      if (kept.none && Date.now() - kept.at < 30 * DAY) held.none = kept.none; // new surveys come a few times a year
+      const { SCAN_VERSION } = await import('./scan.js');
+      await keep?.set(id, { version: SCAN_VERSION, at: Date.now(), ...value });
     } catch {
-      // a store that does not answer is an empty store
+      // no room, or private browsing: the next visit reads it again
     }
-    return all;
   };
-  /**
-   * Read the real shape of the place on the table, away from the page. When it is there, the building is worked again.
-   * A person can change the look meanwhile: the scan belongs to the place, not to one look of it.
-   */
-  async function measure(place, held) {
-    const stop = new AbortController(),
-      mine = (watch = { stop, scan: place.scan || null, detail: '' }),
-      on = () => mine === watch && !over,
-      leave = (reason = 'store', detail = '') => on() && say('not-measured', UNMEASURED[reason] || UNMEASURED.store, null, { reason, detail });
-    if (place.scan) return; // the app kept it with the place, or it was measured on an earlier visit
+  /** While the map is read, load what the reader of scans needs. The place then waits less for its scan. */
+  async function ready(options) {
     try {
-      const { readScan, unfit, SCAN_VERSION } = await import('./scan.js'),
-        fit = unfit(place),
-        // what a new try would only find again is kept, so a building is read once
-        put = async (value) => {
-          try {
-            await keep?.set(place.id, { version: SCAN_VERSION, at: Date.now(), ...value });
-          } catch {
-            // no room, or private browsing: the next visit reads it again
-          }
-        };
-      if (fit === 'ready-made' || !on()) return;
-      if (held.none === 'unbuilt') await put({ none: 'unbuilt' }); // the kept shape is one that the maker cannot build
-      if (fit || held.none) return leave(fit || held.none, held.detail);
-      if (typeof navigator !== 'undefined' && navigator.connection?.saveData) return leave('saver');
-      say('measuring', 'Looking for a laser scan of this building.', null, { bytes: 0 });
-      const { scan: found, why, tried = [], bytes = 0 } = await (reader || readScan)(place, {
-          signal: stop.signal,
-          onProgress: ({ bytes }) => on() && say('measuring', `Reading a laser scan of this building${bytes < 5e4 ? '' : `: ${(bytes / 1e6).toFixed(1)} MB`}.`, null, { bytes }),
-        }),
-        detail = surveyed(tried, bytes);
-      if (found || /^(no-survey|no-points|differs|large)$/.test(why)) await put(found ? { scan: found } : { none: why });
-      if (!found) return leave(why, detail);
-      if (!on()) return;
-      mine.scan = found;
-      mine.detail = detail;
-      await show({ ...wanted, place: { ...current.place, scan: found } }, true);
-      if (real || !on()) return;
-      mine.scan = null;
-      await put({ none: 'unbuilt' });
-      leave('unbuilt', `${detail} ${broke}`);
-    } catch (e) {
-      if (e.name !== 'AbortError') leave(e.code, String(e.message || e));
+      const id = options.place?.id ?? options.building,
+        { warm, SCAN_VERSION } = await import('./scan.js');
+      if (options.place?.scan || (typeof navigator !== 'undefined' && navigator.connection?.saveData)) return;
+      if (id != null && (await keep?.get(id))?.version === SCAN_VERSION) return; // measured before: nothing will be read
+      warm(options.place || options);
+    } catch {
+      // the reader says what is wrong when its turn comes
     }
   }
+  /**
+   * Find the real shape of a place before its clay is molded, so that a place is molded one time. Clay that is worked again when a
+   * scan comes looks like a fault. A place that this device measured before has its shape at once. For a new one the reader works
+   * away from the page, and the place waits for it, but not for ever: after `patience` it takes the shape of the map. The reader
+   * then goes on and keeps what it finds, so that the next visit has the real shape at once. The clay on the table stays as it is.
+   * @param held learns what was found, for the words when the clay stands: { scan, none, detail }
+   * @param mine the reader of this place. Another place stops it
+   */
+  const measure = (held, mine) => async (all) => {
+    const { place } = all,
+      on = () => mine === watch && !over,
+      measured = (found) => ((held.scan = found), { ...all, place: { ...place, scan: found } }),
+      left = (reason = 'store', detail) => (Object.assign(held, { none: reason, ...(detail && { detail }) }), all);
+    if (place.scan) return all; // the app kept it with the place
+    try {
+      const { readScan, unfit, SCAN_VERSION } = await import('./scan.js'),
+        fit = unfit(place);
+      if (fit === 'ready-made') return all;
+      if (fit) return left(fit);
+      let kept;
+      try {
+        kept = await keep?.get(place.id);
+      } catch {
+        // a store that does not answer is an empty store
+      }
+      if (kept?.version === SCAN_VERSION) {
+        if (kept.scan?.parts?.length) return measured(kept.scan);
+        if (kept.none && Date.now() - kept.at < 30 * DAY) return left(kept.none); // new surveys come a few times a year
+      }
+      if (typeof navigator !== 'undefined' && navigator.connection?.saveData) return left('saver');
+      if (!on()) return all;
+      say('measuring', 'Looking for a laser scan of this building.', null, { bytes: 0 });
+      let waiting = true,
+        bell;
+      const reading = Promise.resolve(
+        (reader || readScan)(place, {
+          signal: mine.stop.signal,
+          onProgress: ({ bytes }) =>
+            waiting && on() && say('measuring', `Reading a laser scan of this building${bytes < 5e4 ? '' : `: ${(bytes / 1e6).toFixed(1)} MB`}.`, null, { bytes }),
+        }),
+      ).then(async ({ scan: found, why, tried = [], bytes = 0 }) => {
+        if (found || /^(no-survey|no-points|differs|large|tower)$/.test(why)) await put(place.id, found ? { scan: found } : { none: why });
+        return { found, why, detail: surveyed(tried, bytes) };
+      });
+      const read = await Promise.race([reading, new Promise((ring) => (bell = setTimeout(ring, patience)))]).finally(() => {
+        clearTimeout(bell);
+        waiting = false;
+        if (on()) say('molding', 'Molding the clay.'); // the words of the reader are over
+      });
+      if (read) {
+        held.detail = read.detail;
+        return read.found ? measured(read.found) : left(read.why);
+      }
+      // The place goes on without its scan. What the reader finds later is said, and no more
+      reading.then(
+        ({ found, why, detail }) => on() && tell(found ? 'late' : why, detail),
+        (e) => on() && e.name !== 'AbortError' && tell(e.code, String(e.message || e)),
+      );
+      return left('slow');
+    } catch (e) {
+      return e.name === 'AbortError' ? all : left(e.code, String(e.message || e));
+    }
+  };
 
-  /** @param again the place on the table with its measured shape */
-  async function show(options, again = false) {
+  async function show(options) {
     if (over) throw new Error('This clay place was removed.');
     order(options);
     job?.abort(gone());
     if (table.lost) tries = 0; // the table asks for a new canvas in its next frame
-    const same = again || (!!current && options.place === current.place && table.shown === seen),
+    const same = !!current && options.place === current.place && table.shown === seen,
       mine = ++turn,
       stop = (job = new AbortController()),
       held = {};
     if (!same) {
       watch?.stop.abort(gone());
-      watch = null;
-    } else if (watch?.scan && !options.place.scan) options = { ...options, place: { ...options.place, scan: watch.scan } }; // its measured shape stays, whatever look comes
-    const making = mold(options, stop.signal, scan && !same ? recall(held) : undefined);
+      watch = scan ? { stop: new AbortController() } : null;
+      if (watch && !reader) ready(options);
+    }
+    const making = mold(options, stop.signal, watch && !same ? measure(held, watch) : undefined);
     say('molding', options.place ? 'Molding the clay.' : 'Reading the map and molding the clay.');
     ball = same ? null : { paper: options.paper || options.place?.paper, base: options.base || options.place?.base };
     if (ball) table.scoop(ball);
@@ -330,29 +359,31 @@ export async function createClayPlace({
           table.show(seen); // put the last place back. If its soft light was cut off, work on that again
           if (!made.lit) warm(seen, mold(made.options, (job = new AbortController()).signal));
         }
-        if (!again) say('error', e.message, e); // without its measured shape, the place on the table is still right
+        say('error', e.message, e);
       }
       throw e;
     }
     if (mine !== turn || over) throw gone();
     if (table.lost && tries > 3) throw stopped();
-    const memento = makeMemento(shape.info, shape.mesh),
-      was = same && real;
+    const memento = makeMemento(shape.info, shape.mesh);
     ball = null;
     current = clay(shape.info);
-    wanted = options;
-    real = !!current.facts.measured?.length;
-    broke = shape.info.unbuilt || '';
-    if (broke) Object.assign(held, { none: 'unbuilt', detail: broke });
+    making.options = { ...options, place: current.place }; // with its measured shape, if it has one: the same clay comes again from these
     say('sculpting', `Sculpting ${current.name || 'the place'}.`);
     table.show(memento, same);
     seen = memento;
     warm(memento, making);
-    if (real && !was) {
-      const { store = '', name = '', year } = current.place.scan.from || {};
-      say('measured', 'A laser from an airplane measured this shape.', null, { detail: watch?.detail || `${store} ${name}${year ? `, ${year}` : ''}.`.trim() });
+    if (!same) {
+      const { unbuilt } = shape.info,
+        { store = '', name = '', year } = current.place.scan?.from || {};
+      if (current.facts.measured?.length)
+        say('measured', 'A laser from an airplane measured this shape.', null, { detail: held.detail || `${store} ${name}${year ? `, ${year}` : ''}.`.trim() });
+      else if (unbuilt) {
+        // the maker could not build the shape that was read or kept. The next visit does not try it again
+        put(current.place.id, { none: 'unbuilt' });
+        tell('unbuilt', `${held.detail || ''} ${unbuilt}`.trim());
+      } else if (held.none) tell(held.none, held.detail);
     }
-    if (scan && !same) measure(current.place, held);
     words = options.label || label || `A clay model of ${current.name || 'a building'} that you can spin`;
     canvas.setAttribute('aria-label', words);
     credits.replaceChildren(

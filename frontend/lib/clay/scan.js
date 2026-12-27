@@ -99,14 +99,57 @@ export async function surveysAt(latitude, longitude) {
   return rankSurveys(await list, latitude, longitude);
 }
 
+const span = (ring) => Math.abs(ring.reduce((sum, [x, y], i) => sum + x * ring[(i + 1) % ring.length][1] - ring[(i + 1) % ring.length][0] * y, 0)) / 2;
+/** The ground that the outline of a place covers, in square metres. */
+const ground = (place) => (place.target || []).reduce((sum, [outer, ...holes]) => holes.reduce((left, hole) => left - span(hole), sum + span(outer)), 0);
+/** How high the map says a place is, in metres. 0 when it does not say. A floor counts as 3 m. */
+const mapTop = (place) =>
+  Math.max(
+    0,
+    parseFloat(place.tags?.height) || 0,
+    3 * (parseFloat(place.tags?.['building:levels']) || 0),
+    ...(place.parts || []).map((part) => parseFloat(part.tags?.height) || 0),
+  );
+/**
+ * Is a place of this height a tower? A tower is at least 50 m high, and at least twice as high as its ground is wide.
+ * A laser from the air sees the roof of a tower and not its walls, and a building that is molded as it was measured has windows
+ * at the size of life: on a tower they are dots. So a tower keeps the shape of the map, and the large windows that the maker gives it.
+ * A station with a clock tower or a church with its steeple is no tower: its ground is wide.
+ */
+export const isTower = (place, top) => top >= 50 && top >= 2 * Math.sqrt(ground(place));
+
 /**
  * Why a place gets no scan before anything is downloaded, or null.
+ * A scan is for a building of which the map has an outline and no more: there the maker can only guess the shape, and the scan
+ * tells it. Where the map tells the shape, or the maker has a shape of its own, the scan gave the worse model in most tests:
  * - ready-made: checked by eye, and partly made by hand.
- * - detailed: the map draws it in ten or more parts with heights. That is a tower or a stadium, where the map is the better source:
- *   a laser passes through glass, and it sees the seats of a stadium as one slope.
+ * - stadium: the maker builds a bowl of seats around a field. A laser sees the seats as one slope, and a roof on posts as loose bars.
+ * - tower: see `isTower`. Where the map has no height, the scan tells.
+ * - detailed: the map draws it in three or more parts. Someone drew its shape by hand: the dome of a villa, the shells of a museum,
+ *   the steps of a tower. A scan loses the colors and roofs of those parts, and a laser passes through walls of glass.
  */
 export const unfit = (place) =>
-  place.crafted ? 'ready-made' : (place.parts || []).filter((part) => parseFloat(part.tags?.height) > 0).length >= 10 ? 'detailed' : null;
+  place.crafted
+    ? 'ready-made'
+    : place.tags?.leisure === 'stadium'
+      ? 'stadium'
+      : isTower(place, mapTop(place))
+        ? 'tower'
+        : (place.parts || []).length > 2
+          ? 'detailed'
+          : null;
+
+/**
+ * Get ready to read a scan, while the map is still being read: load the list of surveys and the reader.
+ * @param at a place, or { latitude, longitude }
+ */
+export function warm(at) {
+  const latitude = at.lat ?? at.latitude,
+    longitude = at.lon ?? at.longitude;
+  if (!(Math.abs(latitude) <= 90) || !inRegions(longitude, latitude) || (at.target && unfit(at))) return;
+  surveysAt(latitude, longitude).catch(() => {});
+  import('./built/scan.js').catch(() => {});
+}
 
 /**
  * Read the scan of one place. The newest survey that has enough points on the place is read, and its shape is checked against the map.
@@ -114,7 +157,8 @@ export const unfit = (place) =>
  * @param onProgress ({ bytes }) is called while the files come in
  * @returns { scan, why, tried, bytes } `scan` goes into the place as `place.scan`. Without one, `why` says what was in the way:
  *   no-survey (none is flown here), no-points (the surveys are too thin here, or not open to read), differs (the scan speaks against the map:
- *   the building is newer than the flight, or trees hide it), large (too many points for a phone), store (a store did not answer)
+ *   the building is newer than the flight, or trees hide it), large (too many points for a phone), tower (the scan shows a tower, and the
+ *   map had no height that told so), store (a store did not answer)
  */
 export async function readScan(place, { signal, onProgress } = {}) {
   signal?.throwIfAborted();
@@ -123,6 +167,8 @@ export async function readScan(place, { signal, onProgress } = {}) {
   if (!surveys.length) return { scan: null, why: 'no-survey', tried: [], bytes: 0 };
   const { lat, lon, radius, tags, target, parts } = place,
     { scan, tried, bytes } = await ask({ scan: { place: { lat, lon, radius, tags, target, parts }, surveys } }, signal, undefined, onProgress);
+  // a piece of less than about 100 square metres can be a mast or a crane
+  if (scan && isTower(place, Math.max(0, ...scan.parts.filter((part) => part.size >= 100).map((part) => part.hi)))) return { scan: null, why: 'tower', tried, bytes };
   if (scan) return { scan, tried, bytes };
   const why = tried.some((t) => t.ok === false) ? 'differs' : ['large', 'store'].find((code) => tried.some((t) => t.why === code)) || 'no-points';
   return { scan: null, why, tried, bytes };
