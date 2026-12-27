@@ -1,7 +1,7 @@
 // Small clay toolkit: distance fields, a surface mesher, and 2D footprint fields.
 export const clamp = (v, a, b) => (v < a ? a : v > b ? b : v),
   mix = (a, b, t) => a + (b - a) * t,
-  hyp = Math.hypot;
+  hyp = (x, y, z = 0) => Math.sqrt(x * x + y * y + z * z); // Math.hypot guards against numbers that clay never has, and is many times slower
 export const smooth = (a, b, x) => {
   x = clamp((x - a) / (b - a), 0, 1);
   return x * x * (3 - 2 * x);
@@ -28,7 +28,6 @@ const H = new Float32Array(65536);
   const r = rng(77);
   for (let i = 0; i < 65536; i++) H[i] = r() * 2 - 1;
 }
-const h3 = (x, y, z) => H[((Math.imul(x, 374761393) ^ Math.imul(y, 668265263) ^ Math.imul(z, 1274126177)) >>> 7) & 65535];
 export function noise(x, y, z) {
   const X = Math.floor(x),
     Y = Math.floor(y),
@@ -39,12 +38,26 @@ export function noise(x, y, z) {
   const u = x * x * (3 - 2 * x),
     v = y * y * (3 - 2 * y),
     w = z * z * (3 - 2 * z),
-    L = (a, b, t) => a + (b - a) * t;
-  return L(
-    L(L(h3(X, Y, Z), h3(X + 1, Y, Z), u), L(h3(X, Y + 1, Z), h3(X + 1, Y + 1, Z), u), v),
-    L(L(h3(X, Y, Z + 1), h3(X + 1, Y, Z + 1), u), L(h3(X, Y + 1, Z + 1), h3(X + 1, Y + 1, Z + 1), u), v),
-    w,
-  );
+    // a random number for each corner of the cell: its place, mixed up
+    x0 = Math.imul(X, 374761393),
+    x1 = (x0 + 374761393) | 0,
+    y0 = Math.imul(Y, 668265263),
+    y1 = (y0 + 668265263) | 0,
+    z0 = Math.imul(Z, 1274126177),
+    z1 = (z0 + 1274126177) | 0,
+    a = y0 ^ z0,
+    b = y1 ^ z0,
+    c = y0 ^ z1,
+    d = y1 ^ z1,
+    p = H[((x0 ^ a) >>> 7) & 65535],
+    q = H[((x0 ^ b) >>> 7) & 65535],
+    r = H[((x0 ^ c) >>> 7) & 65535],
+    s = H[((x0 ^ d) >>> 7) & 65535],
+    pq = p + (H[((x1 ^ a) >>> 7) & 65535] - p) * u,
+    rs = r + (H[((x1 ^ c) >>> 7) & 65535] - r) * u,
+    near = pq + (q + (H[((x1 ^ b) >>> 7) & 65535] - q) * u - pq) * v,
+    far = rs + (s + (H[((x1 ^ d) >>> 7) & 65535] - s) * u - rs) * v;
+  return near + (far - near) * w;
 }
 // Hand-worked lumpiness: every surface gets a little of this.
 export const lumps = (x, y, z, s = 0) => noise(x * 7 + s, y * 7, z * 7 + s) * 0.0045 + noise(x * 17, y * 17 + s, z * 17) * 0.0022;
@@ -71,103 +84,274 @@ export const extrude = (d, y, hy, r) => {
   return Math.min(Math.max(a, b), 0) + hyp(Math.max(a, 0), Math.max(b, 0)) - r;
 };
 
-/** Surface nets over a sparse grid. f must be close to a true distance. */
-export function mesh(f, [x0, y0, z0, x1, y1, z1], h, lip = 1.35) {
+/**
+ * A lump of clay that is shaped when somebody looks at it, so that several workers can share the lumps of one place (see pack.js).
+ * It has points `pos`, triangles `idx` and, for each point, the way it faces: `normal(v, out, o)` writes the one of point `v`, and `nrm`
+ * has them all. Most points go away when a lump is simplified, so that a normal is worked out only when somebody asks for it.
+ */
+export class Lump {
+  #how;
+  #made;
+  #pos;
+  #have;
+  #nrm;
+  constructor(f, box, h, lip) {
+    this.#how = { f, box, h, lip };
+    const [x, y, z] = [0, 1, 2].map((i) => box[i + 3] - box[i]);
+    /** About how much work it is. */
+    this.size = (x * y + y * z + z * x) / (h * h);
+    this.root = this;
+  }
+  get #clay() {
+    const { f, box, h, lip } = this.#how;
+    return (this.#made ||= net(f, box, h, lip));
+  }
+  get idx() {
+    return this.#clay.idx;
+  }
+  get pos() {
+    return (this.#pos ||= new Float32Array(this.#clay.at));
+  }
+  normal(v, out, o) {
+    const { at } = this.#clay,
+      i = v * 3,
+      nrm = (this.#nrm ||= new Float32Array(at.length)),
+      have = (this.#have ||= new Uint8Array(at.length / 3));
+    if (!have[v]) {
+      const { f, h } = this.#how,
+        e = h * 0.6,
+        x = at[i],
+        y = at[i + 1],
+        z = at[i + 2],
+        a = f(x + e, y, z) - f(x - e, y, z),
+        b = f(x, y + e, z) - f(x, y - e, z),
+        c = f(x, y, z + e) - f(x, y, z - e),
+        l = hyp(a, b, c) || 1;
+      nrm[i] = a / l;
+      nrm[i + 1] = b / l;
+      nrm[i + 2] = c / l;
+      have[v] = 1;
+    }
+    out[o] = nrm[i];
+    out[o + 1] = nrm[i + 1];
+    out[o + 2] = nrm[i + 2];
+  }
+  get nrm() {
+    return normals(this);
+  }
+  /** The same lump in another place. `point(p, i)` moves the point that starts at `p[i]`, and `turn(n, i, x)` turns its normal, for the point that was at `x`. */
+  moved(point, turn = () => {}) {
+    return new Moved(this, point, turn);
+  }
+}
+class Moved {
+  #from;
+  #point;
+  #turn;
+  #pos;
+  constructor(from, point, turn) {
+    this.#from = from;
+    this.#point = point;
+    this.#turn = turn;
+    this.size = from.size;
+    this.root = from.root;
+  }
+  get idx() {
+    return this.root.idx;
+  }
+  get pos() {
+    if (!this.#pos) {
+      const pos = (this.#pos = this.#from.pos.slice()),
+        point = this.#point;
+      for (let i = 0; i < pos.length; i += 3) point(pos, i);
+    }
+    return this.#pos;
+  }
+  normal(v, out, o) {
+    this.#from.normal(v, out, o);
+    this.#turn(out, o, this.#from.pos[v * 3]);
+  }
+  get nrm() {
+    return normals(this);
+  }
+  moved(point, turn = () => {}) {
+    return new Moved(this, point, turn);
+  }
+}
+const normals = (lump) => {
+  const all = new Float32Array(lump.pos.length);
+  for (let v = 0; v < all.length / 3; v++) lump.normal(v, all, v * 3);
+  return all;
+};
+/** Clay where `f` is below 0, in cells of size `h`. `f` must be close to a true distance: `lip` is how much faster than a true distance it may change. */
+export const mesh = (f, box, h, lip = 1.35) => new Lump(f, box, h, lip);
+
+// Room for the samples of one grid, used again by the next one. A grid is mostly empty, so only the blocks that were used are wiped.
+const ROOM = 1 << 22,
+  room = (N) => ({
+    N,
+    dist: new Float32Array(N), // the distance at each sample. Of a cleared sample: at least this far, with the right sign
+    seen: new Uint8Array(N), // 0: not looked at. MEASURED, or CLEARED by a sample next to it
+    point: new Int32Array(N), // the point in each cell, counted from 1
+  }),
+  MEASURED = 1,
+  CLEARED = 2,
+  SLACK = 0.5; // how much farther than needed a sample must be to clear the next one, in cells
+let grid = room(0),
+  list = { at: new Float64Array(3 << 12), cells: new Int32Array(3 << 12) };
+const longer = (old) => {
+  const next = new old.constructor(old.length * 2);
+  next.set(old);
+  return next;
+};
+/** For each set of corners that lie inside, 25 numbers: how many edges of the cell the surface cuts, and the two corners of each. */
+const CUTS = new Uint8Array(256 * 25);
+for (let m = 0; m < 256; m++)
+  for (const [p, q] of [[0, 1], [2, 3], [4, 5], [6, 7], [0, 2], [1, 3], [4, 6], [5, 7], [0, 4], [1, 5], [2, 6], [3, 7]])
+    if (((m >> p) & 1) !== ((m >> q) & 1)) CUTS.set([p, q], m * 25 + 1 + 2 * CUTS[m * 25]++);
+
+/** Surface nets over a sparse grid. A sample far from the surface clears the samples around it, so most of the grid is never measured. */
+function net(f, [x0, y0, z0, x1, y1, z1], h, lip) {
   const nx = Math.ceil((x1 - x0) / h) + 2,
     ny = Math.ceil((y1 - y0) / h) + 2,
     nz = Math.ceil((z1 - z0) / h) + 2,
-    B = 5,
-    N = nx * ny * nz;
+    nxy = nx * ny,
+    N = nxy * nz;
   if (N > 6e7) throw Error('grid too big ' + [nx, ny, nz]);
-  const D = new Float32Array(N).fill(NaN),
-    V = new Int32Array(N).fill(-1),
-    act = [],
-    lim = B * h * 0.5 * 1.74 * lip + h,
-    at = (i, j, k) => i + nx * (j + ny * k);
+  if (grid.N < N) grid = room(N);
+  const { dist, seen, point } = grid,
+    blocks = [],
+    B = 5,
+    lim = B * h * 0.5 * 1.74 * lip + h;
   for (let k = 0; k < nz - 1; k += B)
     for (let j = 0; j < ny - 1; j += B)
-      for (let i = 0; i < nx - 1; i += B) {
-        if (Math.abs(f(x0 + (i + B / 2) * h, y0 + (j + B / 2) * h, z0 + (k + B / 2) * h)) > lim) continue;
-        act.push(i, j, k);
-        for (let c = k; c <= Math.min(k + B, nz - 1); c++)
-          for (let b = j; b <= Math.min(j + B, ny - 1); b++)
-            for (let a = i; a <= Math.min(i + B, nx - 1); a++) {
-              const q = at(a, b, c);
-              if (D[q] !== D[q]) D[q] = f(x0 + a * h, y0 + b * h, z0 + c * h);
+      for (let i = 0; i < nx - 1; i += B)
+        if (!(Math.abs(f(x0 + (i + B / 2) * h, y0 + (j + B / 2) * h, z0 + (k + B / 2) * h)) > lim))
+          blocks.push([i, j, k, Math.min(i + B, nx - 1), Math.min(j + B, ny - 1), Math.min(k + B, nz - 1)]);
+  /** Look at every sample of the blocks. @returns false when the distance changes faster than `lip` allows: then no sample may clear another */
+  function look(trust) {
+    const step = lip * h,
+      enough = step + SLACK * h;
+    for (const [i, j, k, I, J, K] of blocks)
+      for (let c = k; c <= K; c++)
+        for (let b = j; b <= J; b++) {
+          const y = y0 + b * h,
+            z = z0 + c * h;
+          for (let a = i, q = a + nx * b + nxy * c; a <= I; a++, q++) {
+            const was = seen[q];
+            if (was && (trust || was === MEASURED)) continue;
+            if (!trust) {
+              dist[q] = f(x0 + a * h, y, z);
+              seen[q] = MEASURED;
+              continue;
             }
-      }
-  const pos = [],
-    idx = [],
-    cells = [],
-    E = [
-      [0, 1],
-      [2, 3],
-      [4, 5],
-      [6, 7],
-      [0, 2],
-      [1, 3],
-      [4, 6],
-      [5, 7],
-      [0, 4],
-      [1, 5],
-      [2, 6],
-      [3, 7],
-    ],
-    v = new Float32Array(8);
-  for (let n = 0; n < act.length; n += 3)
-    for (let c = act[n + 2]; c < Math.min(act[n + 2] + B, nz - 1); c++)
-      for (let b = act[n + 1]; b < Math.min(act[n + 1] + B, ny - 1); b++)
-        for (let a = act[n]; a < Math.min(act[n] + B, nx - 1); a++) {
-          let m = 0;
-          for (let q = 0; q < 8; q++) {
-            v[q] = D[at(a + (q & 1), b + ((q >> 1) & 1), c + (q >> 2))];
-            if (v[q] < 0) m |= 1 << q;
+            // of the neighbours, the one farthest from the surface says how far this sample is at least
+            const l = a ? seen[q - 1] : 0,
+              u = b ? seen[q - nx] : 0,
+              w = c ? seen[q - nxy] : 0,
+              dl = l ? dist[q - 1] : 0,
+              du = u ? dist[q - nx] : 0,
+              dw = w ? dist[q - nxy] : 0;
+            if (dl > enough || du > enough || dw > enough) {
+              dist[q] = Math.max(dl, du, dw) - step;
+              seen[q] = CLEARED;
+            } else if (dl < -enough || du < -enough || dw < -enough) {
+              dist[q] = Math.min(dl, du, dw) + step;
+              seen[q] = CLEARED;
+            } else {
+              const d = (dist[q] = f(x0 + a * h, y, z));
+              seen[q] = MEASURED;
+              if ((l === MEASURED && Math.abs(d - dl) > step) || (u === MEASURED && Math.abs(d - du) > step) || (w === MEASURED && Math.abs(d - dw) > step)) return false;
+            }
           }
-          if (!m || m === 255) continue;
+        }
+    return true;
+  }
+  if (!look(true)) look(false);
+
+  // a point in each cell that the surface goes through
+  const corner = [0, 1, nx, nx + 1, nxy, nxy + 1, nxy + nx, nxy + nx + 1];
+  let { at, cells } = list,
+    points = 0;
+  for (const [i, j, k, I, J, K] of blocks)
+    for (let c = k; c < K; c++)
+      for (let b = j; b < J; b++) {
+        let q = i + nx * b + nxy * c;
+        // which corners lie inside the clay. With each step, the four on the right become the four on the left
+        let m = (dist[q] < 0 ? 2 : 0) | (dist[q + nx] < 0 ? 8 : 0) | (dist[q + nxy] < 0 ? 32 : 0) | (dist[q + nxy + nx] < 0 ? 128 : 0);
+        for (let a = i; a < I; a++, q++) {
+          m =
+            ((m >> 1) & 0x55) |
+            (dist[q + 1] < 0 ? 2 : 0) |
+            (dist[q + 1 + nx] < 0 ? 8 : 0) |
+            (dist[q + 1 + nxy] < 0 ? 32 : 0) |
+            (dist[q + 1 + nxy + nx] < 0 ? 128 : 0);
+          if (m === 0 || m === 255) continue;
+          const cuts = CUTS[m * 25];
           let X = 0,
             Y = 0,
-            Z = 0,
-            t = 0;
-          for (const [p, q] of E)
-            if (v[p] < 0 !== v[q] < 0) {
-              const s = v[p] / (v[p] - v[q]);
-              X += mix(p & 1, q & 1, s);
-              Y += mix((p >> 1) & 1, (q >> 1) & 1, s);
-              Z += mix(p >> 2, q >> 2, s);
-              t++;
-            }
-          V[at(a, b, c)] = pos.length / 3;
-          cells.push(a, b, c);
-          pos.push(x0 + (a + X / t) * h, y0 + (b + Y / t) * h, z0 + (c + Z / t) * h);
+            Z = 0;
+          for (let e = m * 25 + 1, end = e + cuts * 2; e < end; e += 2) {
+            const u = CUTS[e],
+              w = CUTS[e + 1],
+              p = q + corner[u],
+              r = q + corner[w],
+              px = u & 1,
+              py = (u >> 1) & 1,
+              pz = u >> 2;
+            if (seen[p] === CLEARED) measure(p, a + px, b + py, c + pz);
+            if (seen[r] === CLEARED) measure(r, a + (w & 1), b + ((w >> 1) & 1), c + (w >> 2));
+            const s = dist[p] / (dist[p] - dist[r]);
+            X += px + ((w & 1) - px) * s;
+            Y += py + (((w >> 1) & 1) - py) * s;
+            Z += pz + ((w >> 2) - pz) * s;
+          }
+          const o = points * 3;
+          if (o + 3 > at.length) list = { at: (at = longer(at)), cells: (cells = longer(cells)) };
+          cells[o] = a;
+          cells[o + 1] = b;
+          cells[o + 2] = c;
+          at[o] = x0 + (a + X / cuts) * h;
+          at[o + 1] = y0 + (b + Y / cuts) * h;
+          at[o + 2] = z0 + (c + Z / cuts) * h;
+          point[q] = ++points;
         }
+      }
+  function measure(q, a, b, c) {
+    dist[q] = f(x0 + a * h, y0 + b * h, z0 + c * h);
+    seen[q] = MEASURED;
+  }
+
+  // four cells around an edge that goes through the surface make two triangles
+  const idx = new Uint32Array(points * 18);
+  let n = 0;
   const quad = (p, q, r, s, flip) => {
-    if (p < 0 || q < 0 || r < 0 || s < 0) return;
-    flip ? idx.push(p, q, r, p, r, s) : idx.push(p, r, q, p, s, r);
+    if (!p || !q || !r || !s) return;
+    idx[n] = idx[n + 3] = p - 1;
+    idx[n + 1] = (flip ? q : r) - 1;
+    idx[n + 2] = (flip ? r : q) - 1;
+    idx[n + 4] = (flip ? r : s) - 1;
+    idx[n + 5] = (flip ? s : r) - 1;
+    n += 6;
   };
-  for (let n = 0; n < cells.length; n += 3) {
-    const a = cells[n],
-      b = cells[n + 1],
-      c = cells[n + 2],
-      o = D[at(a, b, c)] < 0;
-    if (b && c && D[at(a + 1, b, c)] < 0 !== o) quad(V[at(a, b, c)], V[at(a, b - 1, c)], V[at(a, b - 1, c - 1)], V[at(a, b, c - 1)], o);
-    if (a && c && D[at(a, b + 1, c)] < 0 !== o) quad(V[at(a, b, c)], V[at(a, b, c - 1)], V[at(a - 1, b, c - 1)], V[at(a - 1, b, c)], o);
-    if (a && b && D[at(a, b, c + 1)] < 0 !== o) quad(V[at(a, b, c)], V[at(a - 1, b, c)], V[at(a - 1, b - 1, c)], V[at(a, b - 1, c)], o);
+  for (let g = 0; g < points * 3; g += 3) {
+    const a = cells[g],
+      b = cells[g + 1],
+      c = cells[g + 2],
+      q = a + nx * b + nxy * c,
+      o = dist[q] < 0;
+    if (b && c && dist[q + 1] < 0 !== o) quad(point[q], point[q - nx], point[q - nx - nxy], point[q - nxy], o);
+    if (a && c && dist[q + nx] < 0 !== o) quad(point[q], point[q - nxy], point[q - nxy - 1], point[q - 1], o);
+    if (a && b && dist[q + nxy] < 0 !== o) quad(point[q], point[q - 1], point[q - 1 - nx], point[q - nx], o);
   }
-  const nrm = new Float32Array(pos.length),
-    e = h * 0.6;
-  for (let i = 0; i < pos.length; i += 3) {
-    const x = pos[i],
-      y = pos[i + 1],
-      z = pos[i + 2],
-      a = f(x + e, y, z) - f(x - e, y, z),
-      b = f(x, y + e, z) - f(x, y - e, z),
-      c = f(x, y, z + e) - f(x, y, z - e),
-      l = hyp(a, b, c) || 1;
-    nrm[i] = a / l;
-    nrm[i + 1] = b / l;
-    nrm[i + 2] = c / l;
+
+  if (N > ROOM) grid = room(0);
+  else {
+    for (const [i, j, k, I, J, K] of blocks)
+      for (let c = k; c <= K; c++) for (let b = j, q = i + nx * (j + ny * c); b <= J; b++, q += nx) for (let r = q; r <= q + I - i; r++) seen[r] = 0;
+    for (let g = 0; g < points * 3; g += 3) point[cells[g] + nx * cells[g + 1] + nxy * cells[g + 2]] = 0;
   }
-  return { pos: new Float32Array(pos), nrm, idx: new Uint32Array(idx) };
+  return { at: at.slice(0, points * 3), idx: idx.slice(0, n) }; // the points in full precision, for their normals
 }
 
 /** Signed distance to a set of rings (even-odd), sampled on a grid and softened so corners look pressed, not cut. */
@@ -197,47 +381,79 @@ export class Field {
     let ds = segs;
     if (only) ds = only.flatMap(([p, q]) => [...p, ...q]);
     let g = (this.g = new Float32Array(nx * nz));
-    for (let j = 0; j < nz; j++)
-      for (let i = 0; i < nx; i++) {
-        const x = this.x0 + i * h,
-          z = this.z0 + j * h;
-        let m = 1e9,
-          ins = false;
-        for (let s = 0; s < ds.length; s += 4) {
-          const ax = ds[s],
-            az = ds[s + 1],
-            ex = ds[s + 2] - ax,
-            ez = ds[s + 3] - az,
-            t = clamp(((x - ax) * ex + (z - az) * ez) / (ex * ex + ez * ez || 1), 0, 1),
-            u = x - ax - ex * t,
-            v = z - az - ez * t,
-            q = u * u + v * v;
-          if (q < m) m = q;
+    /** The square of the distance to edge `s`. */
+    const far = (s, x, z) => {
+      const dx = x - ds[s],
+        dz = z - ds[s + 1],
+        ex = ds[s + 2] - ds[s],
+        ez = ds[s + 3] - ds[s + 1],
+        t = clamp((dx * ex + dz * ez) / (ex * ex + ez * ez || 1), 0, 1),
+        u = dx - ex * t,
+        v = dz - ez * t;
+      return u * u + v * v;
+    };
+    const T = 12, // samples along the side of a tile
+      reach = T * h * 1.415, // from the middle of a tile to a corner and back
+      near = new Int32Array(ds.length / 4), // the edges that can be the nearest one somewhere in the tile
+      way = new Float64Array(ds.length / 4);
+    for (let J = 0; J < nz; J += T)
+      for (let I = 0; I < nx; I += T) {
+        let least = 1e9,
+          n = 0;
+        for (let s = 0; s < way.length; s++) {
+          way[s] = Math.sqrt(far(s * 4, this.x0 + (I + T / 2) * h, this.z0 + (J + T / 2) * h));
+          if (way[s] < least) least = way[s];
         }
+        for (let s = 0; s < way.length; s++) if (way[s] <= least + reach) near[n++] = s * 4;
+        for (let j = J; j < Math.min(J + T, nz); j++)
+          for (let i = I; i < Math.min(I + T, nx); i++) {
+            const x = this.x0 + i * h,
+              z = this.z0 + j * h;
+            let m = 1e9;
+            for (let s = 0; s < n; s++) {
+              const q = far(near[s], x, z);
+              if (q < m) m = q;
+            }
+            g[j * nx + i] = Math.sqrt(m);
+          }
+      }
+    if (!only) {
+      const cross = new Float64Array(segs.length / 4);
+      for (let j = 0; j < nz; j++) {
+        // where the row crosses the outline. A sample with an odd number of crossings to its right is inside
+        const z = this.z0 + j * h;
+        let n = 0;
         for (let s = 0; s < segs.length; s += 4) {
           const az = segs[s + 1],
             bz = segs[s + 3];
-          if (az > z !== bz > z && x < ((segs[s + 2] - segs[s]) * (z - az)) / (bz - az) + segs[s]) ins = !ins;
+          if (az > z !== bz > z) cross[n++] = ((segs[s + 2] - segs[s]) * (z - az)) / (bz - az) + segs[s];
         }
-        g[j * nx + i] = only ? Math.sqrt(m) : ins ? -Math.sqrt(m) : Math.sqrt(m);
+        if (n)
+          for (let i = 0; i < nx; i++) {
+            const x = this.x0 + i * h;
+            let ins = false;
+            for (let s = 0; s < n; s++) if (x < cross[s]) ins = !ins;
+            if (ins) g[j * nx + i] = -g[j * nx + i];
+          }
       }
+    }
     const w = Math.round(blur / h);
     if (w > 0)
-      for (let n = 0; n < 2; n++) {
-        for (const [sx, sz] of [
-          [1, 0],
-          [0, 1],
+      for (let n = 0; n < 2; n++)
+        for (const [along, lines, step, next] of [
+          [nx, nz, 1, nx],
+          [nz, nx, nx, 1],
         ]) {
           const o = new Float32Array(g.length);
-          for (let j = 0; j < nz; j++)
-            for (let i = 0; i < nx; i++) {
+          for (let j = 0; j < lines; j++)
+            for (let i = 0, q = j * next; i < along; i++, q += step) {
               let s = 0;
-              for (let k = -w; k <= w; k++) s += g[clamp(j + k * sz, 0, nz - 1) * nx + clamp(i + k * sx, 0, nx - 1)];
-              o[j * nx + i] = s / (2 * w + 1);
+              if (i >= w && i < along - w) for (let k = -w; k <= w; k++) s += g[q + k * step];
+              else for (let k = -w; k <= w; k++) s += g[q + (clamp(i + k, 0, along - 1) - i) * step];
+              o[q] = s / (2 * w + 1);
             }
           g = o;
         }
-      }
     this.g = g;
     let m = 1e9;
     for (const v of g) if (v < m) m = v;

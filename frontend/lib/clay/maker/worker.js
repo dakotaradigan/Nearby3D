@@ -1,38 +1,130 @@
 // Runs the maker away from the page, so the page stays smooth. Built into one string (see scripts/build-clay.mjs).
-import { collect, find, locate, mold, nearby, shade, signs, street } from './engine.js';
+import { collect, draft, find, jobsOf, locate, mold, nearby, shade, shapeJob, signs, street } from './engine.js';
 
 const MAP = { find, collect, locate, nearby, signs, street };
 
-// Two more copies of this worker share the light. If a browser refuses them, this worker does all of it.
-let helpers;
+// ---------- helpers ----------
+// More copies of this worker share the work. If a browser refuses them, or one of them stops, this worker does all of it.
+let helpers = null,
+  drafts = 0;
 function helper() {
-  const w = new Worker(self.location.href);
-  return (job) =>
-    new Promise((ok, no) => {
-      const late = setTimeout(() => no(Error('slow')), 20000);
-      w.onmessage = ({ data }) => data.shaded && (clearTimeout(late), ok(data.shaded));
-      w.onerror = (e) => (e.preventDefault(), clearTimeout(late), no(Error('helper')));
-      w.postMessage(job);
-    });
+  const it = { worker: new Worker(self.location.href), onAnswer: null, dead: false };
+  it.worker.onmessage = ({ data }) => data.answer && it.onAnswer?.(data);
+  it.worker.onerror = (e) => {
+    e.preventDefault();
+    it.dead = true;
+    it.onAnswer?.({ answer: 'none' });
+  };
+  return it;
 }
-async function light(mesh, paper, rays) {
-  const n = Math.min(3, Math.max(1, (navigator.hardwareConcurrency || 2) - 1));
-  if (n > 1 && helpers !== null)
+function hire() {
+  // one for the page and one for this worker. The others can help
+  const free = Math.min(3, (navigator.hardwareConcurrency || 2) - 1) - 1;
+  if (!helpers)
     try {
-      helpers ||= [helper(), helper()];
-      const { pos, nrm, id, idx, pieces } = mesh,
-        others = helpers
-          .slice(0, n - 1)
-          .map((run, k) => run({ shade: { mesh: { pos, nrm, id, idx, pieces }, paper, from: k + 1, step: n, rays } })),
-        rest = Promise.all(others);
-      rest.catch(() => {});
-      return [shade(mesh, paper, { from: 0, step: n, rays }), ...(await rest)];
+      helpers = Array.from({ length: Math.max(0, free) }, helper);
     } catch {
-      helpers = null;
+      helpers = [];
     }
-  return [shade(mesh, paper, { rays })];
+  return helpers.filter((it) => !it.dead);
+}
+/** Lets the answers in that have come meanwhile. */
+const { port1, port2 } = new MessageChannel();
+const breath = () =>
+  new Promise((ok) => {
+    port1.onmessage = ok;
+    port2.postMessage(0);
+  });
+/**
+ * Do a list of jobs together. Each helper has two at a time, so that it never waits for the next one. What a helper does not bring back in
+ * time, or never, is done here.
+ * @param message (job) -> what a helper has to know
+ * @param run (job) -> the result, done here
+ */
+async function together(jobs, message, run) {
+  const crew = hire(),
+    results = new Array(jobs.length),
+    out = new Map(crew.map((it) => [it, []])), // the jobs that a helper has now
+    round = ++drafts;
+  let next = 0,
+    left = jobs.length,
+    ring = () => {};
+  const give = (it) => {
+    if (it.dead || next >= jobs.length) return;
+    out.get(it).push(next);
+    it.worker.postMessage({ ...message(jobs[next]), round, n: next++ });
+  };
+  for (const it of crew)
+    it.onAnswer = (data) => {
+      if (data.round === round) {
+        out.set(it, out.get(it).filter((n) => n !== data.n));
+        if (data.result && !results[data.n]) {
+          results[data.n] = data.result;
+          left--;
+        }
+        if (data.result) give(it);
+      }
+      ring();
+    };
+  const mine = async (n) => {
+    const result = await run(jobs[n]);
+    if (results[n]) return;
+    results[n] = result;
+    left--;
+  };
+  const first = next++; // the largest one stays here
+  for (let k = 0; k < 2; k++) crew.forEach(give);
+  if (first < jobs.length) await mine(first);
+  while (left) {
+    await breath();
+    if (next < jobs.length) {
+      await mine(next++);
+      continue;
+    }
+    // nothing is left to give away: take over a job that its helper has not started
+    const waiting = [...out.values()].flatMap((held) => held.slice(1)).filter((n) => !results[n]);
+    if (waiting.length) {
+      await mine(waiting.at(-1));
+      continue;
+    }
+    if (!left) break;
+    const late = await new Promise((ok) => {
+      const clock = setTimeout(() => ok(true), 400);
+      ring = () => (clearTimeout(clock), ok(false));
+    });
+    ring = () => {};
+    const lost = results.length - left ? jobs.findIndex((job, n) => !results[n]) : 0;
+    if (left && (late || !crew.some((it) => !it.dead && out.get(it).length))) await mine(lost);
+  }
+  return results;
+}
+const crew = {
+  share(order) {
+    const id = ++drafts;
+    for (const it of hire()) it.worker.postMessage({ draft: order, id });
+    return (jobs, run) => together(jobs, ({ at }) => ({ shape: at, id }), run);
+  },
+};
+
+let plan = null; // the draft that this helper works on
+async function help({ draft: order, shape, id, round, n }) {
+  if (order) {
+    try {
+      const { pieces } = draft(order);
+      plan = { id, pieces, jobs: jobsOf(pieces) };
+    } catch {
+      plan = null; // the worker that asked finds the same fault by itself
+    }
+    return;
+  }
+  let result;
+  try {
+    if (plan?.id === id) result = await shapeJob(plan.pieces, plan.jobs[shape]);
+  } catch {}
+  postMessage({ answer: true, round, n, result }, result ? Object.values(result).map((list) => list.buffer) : []);
 }
 
+// ---------- orders from the page ----------
 const dropped = new Set();
 let line = Promise.resolve();
 async function run({ id, mold: order, ...map }) {
@@ -41,19 +133,17 @@ async function run({ id, mold: order, ...map }) {
     const [job] = Object.keys(map);
     if (job) postMessage({ id, done: await MAP[job](map[job]) });
     else {
-      const made = await mold(order, (shape) => postMessage({ id, shape }), light);
+      const made = await mold(order, (shape) => postMessage({ id, shape }), crew);
       postMessage({ id, done: made.light }, [made.light.buffer]);
     }
   } catch (e) {
     postMessage({ id, error: { message: String(e?.message || e), code: e?.code } });
   }
 }
+let helping = Promise.resolve();
 onmessage = ({ data }) => {
-  if (data.shade) {
-    const { mesh, paper, ...part } = data.shade,
-      r = shade(mesh, paper, part);
-    postMessage({ shaded: r }, [r.light.buffer, r.flag.buffer]);
-  } else if (data.drop) dropped.add(data.drop);
+  if (data.draft || 'shape' in data) helping = helping.then(() => help(data));
+  else if (data.drop) dropped.add(data.drop);
   else if (data.mold) line = line.then(() => run(data));
   else run(data);
 };

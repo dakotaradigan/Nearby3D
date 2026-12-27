@@ -92,15 +92,12 @@ export function hang({ boards, wall, add, put, label, color, cream, metal, free,
       const m = once(`${line}|${i}`, () => {
         const F = new Field([g.rs], 0.0026, 0.02, 0),
           [a, b, c, d] = F.box,
-          D = 0.014,
-          k = mesh(
-            (X, Y, Z) => extrude(F.at(X, -Y) + 0.0004, Z, D, 0.006) + lumps(X + i, Y, Z) * 0.3,
-            [a - 0.02, -d - 0.02, -D - 0.01, c + 0.02, -b + 0.02, D + 0.01],
-            0.0042,
-          );
-        k.pos = k.pos.slice();
-        for (let q = 0; q < k.pos.length; q += 3) k.pos[q] += g.x;
-        return k;
+          D = 0.014;
+        return mesh(
+          (X, Y, Z) => extrude(F.at(X, -Y) + 0.0004, Z, D, 0.006) + lumps(X + i, Y, Z) * 0.3,
+          [a - 0.02, -d - 0.02, -D - 0.01, c + 0.02, -b + 0.02, D + 0.01],
+          0.0042,
+        ).moved((p, i) => (p[i] += g.x));
       });
       add('sign', put(m, [x, y, z], A, size / EM), cream, { ...o, order: o.order + 0.3 + i * 0.05 });
     });
