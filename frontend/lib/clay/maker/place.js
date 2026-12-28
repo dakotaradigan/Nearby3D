@@ -1,5 +1,5 @@
 // A point on Earth -> the closest building -> everything the clay maker needs to know about its surroundings.
-import { union } from 'polyclip-ts';
+import { difference, union } from 'polyclip-ts';
 import { around, prop, toLatLon, toWorld } from './tiles.js';
 
 const hyp = Math.hypot;
@@ -57,6 +57,18 @@ function polygons(geom) {
     else out[out.length - 1]?.push(r);
   return out;
 }
+/** Polygons joined into one shape, or with `hole` cut out of them. Null if that does not work out. */
+function clip(polys, hole) {
+  // the library fails on edges that almost touch. Rounded to a centimetre, they do touch
+  for (const round of [(v) => v, (v) => Math.round(v * 100) / 100])
+    try {
+      const closed = (list) => list.map((p) => p.map((r) => [...r, r[0]].map((q) => q.map(round))));
+      return (hole ? difference(closed(polys), closed(hole)) : union(...closed(polys))).map((p) => p.map((r) => r.slice(0, -1)));
+    } catch {
+      /* once more, rounded */
+    }
+  return null;
+}
 // a building cut by a tile edge arrives in pieces: put it back together
 export function whole(features) {
   const by = new Map();
@@ -70,11 +82,7 @@ export function whole(features) {
     .map((fs) => {
       let polys = fs.flatMap((f) => polygons(f.geom));
       if (fs.length > 1 && polys.length > 1) {
-        try {
-          polys = union(...polys.map((p) => [p.map((r) => [...r, r[0]])])).map((p) => p.map((r) => r.slice(0, -1)));
-        } catch {
-          /* keep the pieces */
-        }
+        polys = clip(polys) || polys;
       }
       return { id: fs[0].props.id, props: fs[0].props, polys };
     })
@@ -499,14 +507,9 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
   };
   for (const f of L.water || []) if (f.type === 3) area('water', f);
   // a bay lies over the sea that it is a part of. Drawn twice, the water would cancel itself out
-  const wet = place.areas.filter((a) => a.kind === 'water');
-  if (wet.length > 1)
-    try {
-      const joined = union(...wet.map((a) => [a.rings.map((r) => [...r, r[0]])])).map((p) => ({ kind: 'water', tags: {}, rings: p.map((r) => r.slice(0, -1)) }));
-      place.areas = [...place.areas.filter((a) => a.kind !== 'water'), ...joined];
-    } catch {
-      /* keep the pieces */
-    }
+  const wet = place.areas.map((a) => a.rings),
+    sea = (wet.length > 1 && clip(wet)) || wet;
+  if (sea !== wet) place.areas = sea.map((rings) => ({ kind: 'water', tags: {}, rings }));
   for (const f of L.land_use || [])
     if (f.type === 3) {
       if (GREEN.test(f.props.class)) area('green', f);
@@ -520,6 +523,14 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
         if (hyp(x, y) < R) place.points.push({ kind: 'tree', x, y, tags: {} });
       });
   }
+  // a nature reserve can lie in the sea, and the sea stays blue
+  const dry = (polys) => (sea.length && clip(polys, sea)) || polys,
+    lawn = (a) => a.kind === 'green' && !/^(pitch|playground)$/.test(a.tags.class);
+  if (frame) {
+    // from this far away all green is one: a park, the wood in it, and its other half from the next tile
+    const land = place.areas.filter(lawn).map((a) => a.rings);
+    place.areas = [...place.areas.filter((a) => !lawn(a)), ...dry((land.length > 1 && clip(land)) || land).map((rings) => ({ kind: 'green', tags: {}, rings }))];
+  } else place.areas = place.areas.flatMap((a) => (a.tags.class === 'nature_reserve' ? dry([a.rings]).map((rings) => ({ ...a, rings })) : [a]));
   for (const f of L.infrastructure || []) {
     if (f.type === 1) {
       const kind = { bench: 'bench', street_lamp: 'lamp', entrance: 'entrance' }[f.props.class];
