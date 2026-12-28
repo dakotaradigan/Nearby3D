@@ -1,6 +1,7 @@
 // Real places as little clay mementos. See docs/clay.md.
 import { address, ask } from './client.js';
 export { createClayMap, findTowns, prepareClayMap } from './map.js';
+export { findLandmarks, LANDMARKS } from './landmarks.js';
 export { findPlaces } from './search.js';
 export { SIGNS } from './signs.js';
 

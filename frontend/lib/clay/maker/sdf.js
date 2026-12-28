@@ -139,7 +139,7 @@ export class Lump {
   get nrm() {
     return normals(this);
   }
-  /** The same lump in another place. `point(p, i)` moves the point that starts at `p[i]`, and `turn(n, i, x)` turns its normal, for the point that was at `x`. */
+  /** The same lump in another place. `point(p, i)` moves the point that starts at `p[i]`, and `turn(n, i, x, y)` turns its normal, for the point that was at `x` and `y`. */
   moved(point, turn = () => {}) {
     return new Moved(this, point, turn);
   }
@@ -168,8 +168,9 @@ class Moved {
     return this.#pos;
   }
   normal(v, out, o) {
+    const { pos } = this.#from;
     this.#from.normal(v, out, o);
-    this.#turn(out, o, this.#from.pos[v * 3]);
+    this.#turn(out, o, pos[v * 3], pos[v * 3 + 1]);
   }
   get nrm() {
     return normals(this);

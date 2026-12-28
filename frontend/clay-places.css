@@ -77,6 +77,8 @@ input::placeholder { color:var(--ink); opacity:.62; }
 #who button[aria-pressed="true"] { background:#2d6f7c; color:var(--card); }
 #who svg { width:36px; height:36px; fill:#dd7a52; }
 #who [aria-pressed="true"] > svg { fill:var(--card); }
+#who .long { stroke:#dd7a52; stroke-width:.06; stroke-linejoin:round; }
+#who [aria-pressed="true"] > .long { stroke:var(--card); }
 #who span { font-weight:500; font-size:13px; }
 #who .kinds { display:flex; align-items:center; gap:4px; white-space:nowrap; }
 #who .kinds svg { width:22px; height:22px; padding:4.5px; fill:none; }

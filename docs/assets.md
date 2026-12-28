@@ -12,10 +12,11 @@ Downloaded GLBs retain OpenStreetMap attribution and metadata describing the pla
 
 ## Clay places
 
-`frontend/lib/clay/places.js` holds map data for seven ready-made places. Seven pictures in `docs/images/` are stills of the same models. The clay maker in `frontend/lib/clay/` turns the data into shapes on the device.
+`frontend/lib/clay/places.js` holds map data for nine ready-made places. Nine pictures in `docs/images/` are stills of the same models. The clay maker in `frontend/lib/clay/` turns the data into shapes on the device.
 
 - Seattle (`spaceNeedle`, `pikePlaceMarket`, `smithTower`, `dicksDriveIn`): building outlines, streets, and trees are from the City of Seattle's open map data. Some building details are from OpenStreetMap contributors.
 - Helsinki (`helsinkiCathedral`, `annankatu24`, `helsinginPystygrilli`): outlines, streets, and building details are from OpenStreetMap contributors, under the Open Database License 1.0.
+- `goldenGateBridge` and `statueOfLiberty`: the water, land, streets, and trees are from [Overture Maps](https://docs.overturemaps.org/attribution/), which includes OpenStreetMap, under the Open Database License 1.0.
 - Any other place: [Overture Maps](https://docs.overturemaps.org/attribution/) data, which includes OpenStreetMap, under the Open Database License 1.0. It is read when the place is made and is not included in the package. `docs/images/eiffel-tower.webp` was made this way.
 
 - Shops and other places inside a building: the places theme of Overture Maps. Its sources, such as Meta, Microsoft, and Foursquare, are under CDLA Permissive 2.0, Apache 2.0, and CC0. It is read on the device and is not included in the package.
@@ -34,9 +35,9 @@ Downloaded GLBs retain OpenStreetMap attribution and metadata describing the pla
 
 Only names, years and rough outlines are kept. The points of a survey are read on the device when a place asks for a scan, and are not included in the package. Keep the credit that `current.credit` gives with a measured place.
 
-`frontend/places/` holds small versions of the seven pictures, for the demo's buttons.
+`frontend/places/` holds small versions of the nine pictures, for the demo's buttons.
 
-No photo, image generator, or 3D generation service is used. The Space Needle's legs, saucer, and spire and the Pike Place Market sign are shaped by hand. Windows, doors, people, cars, and some colors are illustrative, and proportions are exaggerated. Place names and signs belong to their owners, who do not endorse this project. Keep the map credit with these places and pictures when you show or share them.
+No photo, image generator, or 3D generation service is used. The Space Needle's legs, saucer, and spire, the Pike Place Market sign, and the twelve landmarks in `frontend/lib/clay/maker/monuments.js` are shaped by hand in code. Heights, spans, and colors of famous bridges and landmarks are facts from public pages, such as those of their owners and Wikipedia. Windows, doors, people, cars, and some colors are illustrative, and proportions are exaggerated. Place names and signs belong to their owners, who do not endorse this project. Keep the map credit with these places and pictures when you show or share them.
 
 ## Libraries and fonts
 

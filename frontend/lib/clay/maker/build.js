@@ -25,6 +25,8 @@ import { HAND } from './hand.js';
 import { hang } from './boards.js';
 import { allRoof, arena, landmark, shells } from './forms.js';
 import { dress, measured, NARROW, props, sculpt } from './scanned.js';
+import { heights, span } from './span.js';
+import { monument as carve } from './monuments.js';
 
 const lin = (h) => [1, 3, 5].map((i) => parseInt(h.slice(i, i + 2), 16) / 255);
 const NAMED = {
@@ -168,7 +170,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     };
   }
   // crafted: a place that was checked by eye, with its own data and sometimes shapes made by hand (see hand.js and ../places)
-  const crafted = !look && !!place.crafted;
+  const crafted = !look && !!place.crafted,
+    // a sight that is no building: a bridge (see span.js) or a landmark made by hand (see monuments.js). Its outline is only the ground that it takes
+    sight = !look && !crafted && place.form ? place.form : null;
   const R = place.radius,
     rand = rng(place.id),
     tags = place.tags,
@@ -240,7 +244,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     front = place.front.map((v) => v / l);
   }
   // a home is known by its front, so it turns a little less to the side
-  const aside = look?.type === 'house' ? 0.36 : 0.5;
+  const aside = look?.type === 'house' ? 0.36 : sight ? (sight.sight === 'bridge' ? 0.4 : 0.24) : 0.5;
   if (!crafted && !look && place.parts.length > 1) {
     // sails are known from the side. Turn them so that their open ends also show
     const flat = (rs) => rs.map((r) => r.map(([x, y]) => [x / R, y / R])),
@@ -436,7 +440,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
           : `Height, ${lo_} m`
         : `Number of floors: ${tags['building:levels']}`,
     );
-  else guess.push('Height. The map has none, so it comes from the building type');
+  else if (!sight) guess.push('Height. The map has none, so it comes from the building type');
   vols[0].H ??= Math.max(
     defaultH,
     ...vols
@@ -471,7 +475,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   // ---------- free forms: what is not a box with a roof ----------
   const sails = crafted || look ? [] : shells(vols, R, vols[0].H),
     // a building that is known by its roof keeps a plain base under it: no house windows, no awnings, no name boards
-    plain = bowl || !!scan || (!crafted && !look && allRoof(tags)) || sails.reduce((s, g) => s + g.size, 0) > 0.12 * vols[0].A * R * R,
+    plain = !!sight || bowl || !!scan || (!crafted && !look && allRoof(tags)) || sails.reduce((s, g) => s + g.size, 0) > 0.12 * vols[0].A * R * R,
     // a monument or a historic site: arched openings, and no awnings
     famed = !crafted && !look && !plain && landmark(place);
   vols = vols.filter((v) => !v.gone);
@@ -490,13 +494,16 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   const slim = top / R,
     tall = !crafted ? 0 : place.hand === 'needle' ? (2.16 * top) / 184.4 : slim > 1.3 ? Math.min(2.1, 1.19 + (slim - 1.3) * 0.55) : 0;
   // a bowl stays low, so that you can look into it
-  const S = tall
+  const S = sight
+    ? heights(sight, R).S
+    : tall
     ? tall / top
     : scan
       ? clamp(((bowl ? 0.4 : 0.36) * R) / top, 1, 2) / R
     : bowl
       ? clamp((0.24 * R) / (drawn ? Math.max(vols[0].H, ...seated.map((v) => v.H)) : top), 0.7, 1.75) / R
       : clamp(hs * R, 1.05, 1.75) / R;
+  if (sight) for (const v of vols) v.H = heights(sight, R).deck / S;
   const ownWall = clayify(paint?.wall?.color),
     ownRoof = clayify(paint?.roof?.color),
     wallC =
@@ -510,7 +517,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   const lift = scan && !bowl ? clamp(0.15 - S * Math.min(9e9, ...scan.parts.filter((p) => !p.floats && p.size > 0.06 * scan.parts.reduce((a, q) => a + q.size, 0)).map((p) => p.lo)), 0, 0.09) : 0;
   if (lift > 0.01) guess.push('How high the walls are. They are taller than in life, so that windows and doors fit');
   if (paint) real.push('The changes you made');
-  if (!look && !(ownWall && ownRoof))
+  if (!look && !sight && !(ownWall && ownRoof))
     (tags['building:colour'] || place.parts.some((p) => p.tags['building:colour']) ? real : guess).push(
       'Wall and roof colors' + (tags['building:colour'] ? ', softened a little' : ''),
     );
@@ -565,7 +572,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
             return s + hyp(q[0] - p[0], q[1] - p[1]);
           }, 0),
           z = r.reduce((s, p) => s + p[1], 0) / r.length;
-        return A > 0.02 && A / P > 0.028 && !(look?.type === 'house' && A < b.full * (b.ridge ? 0.4 : 0.62)) && !(z > (look ? 0.42 : 0.55));
+        return A > (sight ? 0.006 : 0.02) && A / P > (sight ? 0.02 : 0.028) && !(look?.type === 'house' && A < b.full * (b.ridge ? 0.4 : 0.62)) && !(z > (look ? 0.42 : 0.55));
       })
       // what the map draws inside a bowl is a stand or a roof of the stadium itself
       .filter((b) => !(bowl && inside([mainRings[0][0]], ...b.polys[0].reduce((c, p) => [c[0] + p[0] / b.polys[0].length, c[1] + p[1] / b.polys[0].length], [0, 0]))));
@@ -795,7 +802,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   }
   if (look) {
   } else if (vols.some((v) => v.tags['roof:shape']) && !place.parts.length) real.push(`Roof type: ${tags['roof:shape']}`);
-  else if (!scan && !vols.some((v) => v.tags['roof:shape'])) guess.push('Roof shape');
+  else if (!scan && !sight && !vols.some((v) => v.tags['roof:shape'])) guess.push('Roof shape');
 
   // ---------- slab and ground ----------
   const SL = 0.205,
@@ -990,7 +997,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   layer('rock', PAL.rock, 0.05, 0.014);
   layer('steps', PAL.stone, 0.045, 0.014);
   layer('pier', PAL.pier, 0.05, 0.014);
-  const waterF = layer('water', PAL.water, 0.034, 0.012, {
+  const waterF = layer('water', PAL.water, sight ? 0.042 : 0.034, 0.012, {
     order: 2,
     extra: (d, x, y, z) => d + Math.sin(x * 26 + z * 9 + noise(x * 4, 0, z * 4) * 5) * 0.0045,
   });
@@ -1119,7 +1126,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       raw = rng(place.id + i).pick(PAL.raw);
     let f;
     const cut = new Field([b.polys], 0.009, 0.08, 0.012);
-    if (-cut.min < 0.03) return;
+    if (-cut.min < (sight ? 0.02 : 0.03)) return;
     f = cut;
     const [a, c, d, e] = cut.box;
     // a home next door keeps its pitched roof: { how far from the ridge, 0 to 1 }
@@ -1245,7 +1252,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
         );
       v.strip = -v.f.min < 0.035 && held[0] > 0.6 * held[1];
     }
-  if (!look)
+  if (!look && !sight)
     vols.forEach((v, i) => {
       if (v.scan) {
         // a steep top is a house roof: it gets the roof color and hangs over the walls a little
@@ -2142,6 +2149,26 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     if (n) guess.push('The stalls, the awnings and the fruit');
   }
   let hand = [];
+  /** A little person at a place, `s` the size and `i` which clothes. */
+  const person = ([x, y, z], s, i, o) => {
+    const body = shape(
+        'pp',
+        (x, y, z) => smin(capsule(x, y, z, [0, 0.012, 0], [0, 0.046, 0], 0.0185 - y * 0.13), 9, 0.01) + lumps(x, y, z) * 0.5,
+        [-0.03, -0.02, -0.03, 0.03, 0.08, 0.03],
+        0.0065,
+      ),
+      head = shape('ph', (x, y, z) => sphere(x, y, z, 0.0145), [-0.02, -0.02, -0.02, 0.02, 0.02, 0.02], 0.0055);
+    add('person', put(body, [x, y, z], 0, s), ['#d8574a', '#4d79b5', '#e9b44c', '#5c9a6b', '#c9658a'][i % 5], o);
+    add('person', put(head, [x, y + 0.071 * s, z], 0, s), ['#f1c6a0', '#a86f4a', '#e0a77c'][i % 3], o);
+  };
+  if (sight) {
+    const kit = { add, put, shape, T, G, R, PAL, water: waterF, rand, paint, clayify, person, front, real, guess };
+    if (sight.sight === 'bridge') span(kit, sight);
+    else {
+      carve(kit, sight);
+      hand = ['The shape'];
+    }
+  }
   if (crafted && place.hand)
     hand = HAND[place.hand]({
       add,
@@ -2477,12 +2504,13 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     clear(x, z, d) &&
     (!carF || carF.at(x, z) > 0.03) &&
     (!footF || footF.at(x, z) > 0.025) &&
-    !spotsT.some((q) => hyp(q[0] - x, q[1] - z) < ts * 0.55);
+    !spotsT.some((q) => hyp(q[0] - x, q[1] - z) < ts * 0.55) &&
+    !(sight && waterF && waterF.at(x, z) < 0.045);
   // a few trees on the grass, but not on a sports field or a playground
   const lawn = !crafted && !paved && look?.type !== 'house',
     games = [...fields, ...playgrounds].map((a) => new Field([inUnits(a)], 0.012, 0.06, 0.014));
   if (greenF || lawn)
-    for (let k = 0; k < 400 && extra < Math.max(0, (crafted || greenF ? 12 : 7) - mapped); k++) {
+    for (let k = 0; k < 400 && extra < Math.max(0, (sight?.bare ? 0 : crafted || greenF ? 12 : 7) - mapped); k++) {
       const x = rand.range(-0.9, 0.9),
         z = rand.range(-0.9, 0.9);
       if ((!lawn && greenF.at(x, z) > -0.05) || !okTree(x, z, 0.09) || screens(x, z) || games.some((f) => f.at(x, z) < 0.05)) continue;
@@ -2499,7 +2527,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     const [x, z] = T([p.x, p.y]);
     if (!clear(x, z, 0.03)) continue;
     const a = rand() * 6;
-    if (p.kind === 'lamp' && lamps < 8) {
+    if (p.kind === 'lamp' && lamps < (sight && R > 60 ? 0 : 8)) {
       lamps++;
       prop(
         'lamp',
@@ -2864,38 +2892,12 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       s = clamp(((1.75 / R) * 1.5) / 0.09, 0.75, 1.7),
       g = greenF && greenF.at(x, z) < 0 ? 0.05 : G,
       vr = folk.length;
-    add(
-      'person',
-      put(
-        shape(
-          'pp',
-          (x, y, z) => smin(capsule(x, y, z, [0, 0.012, 0], [0, 0.046, 0], 0.0185 - y * 0.13), 9, 0.01) + lumps(x, y, z) * 0.5,
-          [-0.03, -0.02, -0.03, 0.03, 0.08, 0.03],
-          0.0065,
-        ),
-        [x, g, z],
-        0,
-        s,
-      ),
-      ['#d8574a', '#4d79b5', '#e9b44c', '#5c9a6b', '#c9658a'][vr % 5],
-      o,
-    );
-    add(
-      'person',
-      put(
-        shape('ph', (x, y, z) => sphere(x, y, z, 0.0145), [-0.02, -0.02, -0.02, 0.02, 0.02, 0.02], 0.0055),
-        [x, g + 0.071 * s, z],
-        0,
-        s,
-      ),
-      ['#f1c6a0', '#a86f4a', '#e0a77c'][vr % 3],
-      o,
-    );
+    person([x, g, z], s, vr, o);
   }
 
   if (folk.length) guess.push('The little people');
 
-  if (!(crafted && place.hand)) real.unshift('The building outline');
+  if (!(crafted && place.hand) && !sight) real.unshift('The building outline');
   if (tags.start_date) real.push(`The year it was built, ${tags.start_date}`);
   if (scan?.from?.year) laser.push(`The year of the flight, ${scan.from.year}`);
   if (crafted && place.facts) {

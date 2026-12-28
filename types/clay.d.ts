@@ -93,8 +93,11 @@ export interface ClayPlace {
   /** The map data the clay was made from. */
   place: ClayPlaceData;
   credit: ClayCredit[];
-  /** `measured` lists what a laser scan gave. It is empty for a place that has its shape from the map. */
-  facts: { fromMap: string[]; guessed: string[]; byHand: string[]; measured: string[] };
+  /**
+   * `measured` lists what a laser scan gave. It is empty for a place that has its shape from the map. `published` lists what comes from published
+   * facts about a famous bridge or landmark, such as its height.
+   */
+  facts: { fromMap: string[]; guessed: string[]; byHand: string[]; published: string[]; measured: string[] };
   paper: string;
   base: string;
   /** The look that was molded: the map, your corrections, and guesses for the rest. */
@@ -229,6 +232,8 @@ export interface NearbyBuilding {
   shops?: (NearbyShop & { id: string; at: [number, number] })[] | null;
   /** House number and street, with `addresses: true` and on a map. `null` when the map does not know it. */
   address?: string | null;
+  /** Only for a place that is not a building: "bridge", or the kind of a landmark, such as "wheel" or "arch". Its `height` is then `null`. */
+  sight?: string;
 }
 
 /** Put a clay place in an element of the page. */
@@ -242,7 +247,7 @@ export function moldClay(options: ClaySource & { signal?: AbortSignal }): Promis
 export function prepareClay(options: ClaySource): void;
 /** Get the street map ready before a person opens it, so that `createClayMap` shows streets and buildings sooner. */
 export function prepareClayMap(options?: { tiles?: string | URL }): Promise<void>;
-/** The buildings around a position, best guess first. `sure` is false when the first two are too close to call. */
+/** The buildings, bridges, and landmarks around a position, best guess first. `sure` is false when the first two are too close to call. */
 export function findBuildings(options: ClayPosition & { limit?: number; /** Also list what is inside each building. */ shops?: boolean; /** Also give the house number and street of each building. */ addresses?: boolean; signal?: AbortSignal }): Promise<{ sure: boolean; buildings: NearbyBuilding[] }>;
 
 export interface ClayMapState {
@@ -269,8 +274,11 @@ export interface ClayMap {
   readonly element: HTMLElement;
   /** The middle of the map, and how many meters its shorter side shows. */
   readonly view: { latitude: number; longitude: number; across: number };
-  /** Put the person at a position, fly there, and find the closest buildings. With `name`, a building that has this name comes first. */
-  stand(position: { latitude: number; longitude: number; accuracy?: number | null; heading?: number | null; name?: string }): Promise<{ sure: boolean; buildings: NearbyBuilding[] } | null>;
+  /**
+   * Put the person at a position, fly there, and find the closest buildings, bridges, and landmarks. With `name`, the one that has this name comes first.
+   * An entry of `LANDMARKS` can go in as it is.
+   */
+  stand(position: { latitude: number; longitude: number; accuracy?: number | null; heading?: number | null; name?: string; kind?: string }): Promise<{ sure: boolean; buildings: NearbyBuilding[] } | null>;
   /** Pick one of the buildings that were found, and with `shopId` also a shop inside it. */
   choose(id: string, shopId?: string): void;
   /** Take the person and the buildings off the map. */
@@ -316,6 +324,20 @@ export interface ClayTown {
 
 /** Towns with 5,000 people or more whose name starts with the text, the largest first. It sends nothing to a server. */
 export function findTowns(text: string, options?: { limit?: number }): Promise<ClayTown[]>;
+
+export interface ClayLandmark {
+  name: string;
+  kind: "landmark";
+  /** Town and state or country. */
+  area: string;
+  latitude: number;
+  longitude: number;
+}
+
+/** Famous landmarks. The map shows them as stars. */
+export const LANDMARKS: readonly ClayLandmark[];
+/** The landmarks whose name has a word that starts with the text, from three letters. It sends nothing to a server. */
+export function findLandmarks(text: string, options?: { limit?: number }): ClayLandmark[];
 
 export interface FoundPlace {
   name: string;

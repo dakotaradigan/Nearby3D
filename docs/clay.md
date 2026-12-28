@@ -20,11 +20,11 @@ All of the work runs in the browser. There is no API key, no server of your own,
 
 | Pass | Result |
 | --- | --- |
-| `latitude`, `longitude` | The closest building on the map, with its streets, trees, and neighbors. |
-| `building` as well | One specific building. Get its id from `findBuildings`. |
+| `latitude`, `longitude` | The closest building, bridge, or landmark on the map, with its streets, trees, and neighbors. |
+| `building` as well | One specific building, bridge, or landmark. Get its id from `findBuildings`. |
 | `place` | A ready-made place, or `place` data that you saved earlier. It needs no map lookup. |
 
-`nearby3d/places` has seven ready-made places: `spaceNeedle`, `pikePlaceMarket`, `smithTower`, `dicksDriveIn`, `helsinkiCathedral`, `annankatu24`, and `helsinginPystygrilli`.
+`nearby3d/places` has nine ready-made places: `spaceNeedle`, `goldenGateBridge`, `statueOfLiberty`, `pikePlaceMarket`, `smithTower`, `dicksDriveIn`, `helsinkiCathedral`, `annankatu24`, and `helsinginPystygrilli`.
 
 A phone's position is often a few buildings wrong. When `sure` is `false`, let the person tap the right one:
 
@@ -40,6 +40,25 @@ await clay.show({ ...position, building: buildings[0].id });
 Few buildings have a name on the map. With `addresses: true` each building also has `address`, its house number and street, or `null`. The open address list covers many countries, with gaps. The shops inside also help people to see which building is right. See [below](#shops-in-a-building).
 
 Ask for the location only after the person taps a button. [`createLocationTracker`](location.md) does this for you.
+
+## Bridges and landmarks
+
+`createClayPlace`, `findBuildings`, and `createClayMap` also find big things that are not buildings. In a list of buildings they have a `sight`: `"bridge"`, or the kind of a landmark, such as `"wheel"`.
+
+**Bridges** come from the map, anywhere in the world. A bridge needs a name on the map, and most bridges under 45 meters are left out. The map gives its place, its length, its bends, the water below, and often its kind: suspension, cable-stayed, arch, truss, or beam. For 23 famous bridges, numbers that the map lacks, such as the height of the towers or the main span, and the color are from published facts. For all others the package guesses what the map lacks from the length and the kind, and `current.facts` says so. A bridge is much longer than it is high, so the clay makes it shorter and higher than it is.
+
+**Landmarks** are twelve famous things that a map draws badly or not at all: the Statue of Liberty, Christ the Redeemer, the Hollywood Sign, Mount Rushmore, Stonehenge, the Gateway Arch, the Washington Monument, the Great Sphinx of Giza, the London Eye, the High Roller, the Singapore Flyer, and the Seattle Great Wheel. They are shaped by hand. The ground, the water, and the streets around them are from the map.
+
+`look` does not change a bridge or a landmark. `name`, `paper`, and `base` work as for a building.
+
+`LANDMARKS` is a list of famous places that come out well, buildings too. The map shows them as stars. `findLandmarks` searches this list by name, and sends nothing to a server:
+
+```js
+import { findLandmarks } from "nearby3d";
+
+const [bridge] = findLandmarks("golden g"); // { name: "Golden Gate Bridge", area: "San Francisco", latitude, longitude, … }
+await clay.show(bridge);                    // or `map.stand(bridge)`
+```
 
 ## Ask "Where are you?"
 
@@ -66,13 +85,15 @@ map.stand(place);
 
 | Function | Use it to |
 | --- | --- |
-| `stand(position)` | Fly to the person, and show the closest buildings, up to three. A tap on the map does the same. With a `name`, the building with this name comes first. |
+| `stand(position)` | Fly to the person, and show the closest buildings, bridges, and landmarks, up to three. A tap on the map does the same. With a `name`, the building with this name comes first. |
 | `choose(id, shopId)`, `clear()` | Pick one of these buildings, with or without a shop inside it, or take them away. |
 | `go({ latitude, longitude, across })`, `goHome()` | Fly to a place, or out to the whole world. `across` is in meters. |
 | `view` | Read the middle of the map, and how many meters it shows: `{ latitude, longitude, across }`. |
 | `zoom(2)`, `setMargin(margin)`, `dispose()` | Zoom in, keep room for your own buttons, and remove the map. |
 
 The options are `container`, `latitude`, `longitude`, `across`, `margin`, `label`, `credit`, `tiles`, `onState`, and `signal`. `status` is `looking`, `found`, `empty`, or `error`. Arrow keys, plus, minus, and Enter also work on the map.
+
+A star is a famous landmark. A tap on it flies there and picks it.
 
 Close to the ground, the map shows shops and other places as small signs: a cup, a film clapper, a book. A tap on a sign picks its building, and `shop` in the state is then `{ id, name, kind, sign }`.
 

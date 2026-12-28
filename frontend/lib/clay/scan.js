@@ -122,14 +122,14 @@ export const isTower = (place, top) => top >= 50 && top >= 2 * Math.sqrt(ground(
  * Why a place gets no scan before anything is downloaded, or null.
  * A scan is for a building of which the map has an outline and no more: there the maker can only guess the shape, and the scan
  * tells it. Where the map tells the shape, or the maker has a shape of its own, the scan gave the worse model in most tests:
- * - ready-made: checked by eye, and partly made by hand.
+ * - ready-made: checked by eye, and partly made by hand. Also a bridge or a statue, which has a maker of its own.
  * - stadium: the maker builds a bowl of seats around a field. A laser sees the seats as one slope, and a roof on posts as loose bars.
  * - tower: see `isTower`. Where the map has no height, the scan tells.
  * - detailed: the map draws it in three or more parts. Someone drew its shape by hand: the dome of a villa, the shells of a museum,
  *   the steps of a tower. A scan loses the colors and roofs of those parts, and a laser passes through walls of glass.
  */
 export const unfit = (place) =>
-  place.crafted
+  place.crafted || place.form
     ? 'ready-made'
     : place.tags?.leisure === 'stadium'
       ? 'stadium'

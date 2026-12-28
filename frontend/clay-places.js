@@ -1,11 +1,13 @@
 /* The example app's home page: a clay map of the world, and the building that you pick on it. It uses only the package's public functions. */
-import { createClayMap, createClayPlace, findPlaces, findTowns, prepareClay, prepareClayMap, SIGNS, VERSION } from "./lib/clay/index.js";
-import { annankatu24, dicksDriveIn, helsinginPystygrilli, helsinkiCathedral, pikePlaceMarket, smithTower, spaceNeedle } from "./lib/clay/places.js";
+import { createClayMap, createClayPlace, findLandmarks, findPlaces, findTowns, LANDMARKS, prepareClay, prepareClayMap, SIGNS, VERSION } from "./lib/clay/index.js";
+import { annankatu24, dicksDriveIn, goldenGateBridge, helsinginPystygrilli, helsinkiCathedral, pikePlaceMarket, smithTower, spaceNeedle, statueOfLiberty } from "./lib/clay/places.js";
 import { drawFront, FRONTS, FRONT_PARTS } from "./clay-fronts.js";
 import { createLocationTracker, isLocationSupported } from "./lib/location.js";
 
 const READY = [
   [spaceNeedle, "space-needle", "Seattle"],
+  [goldenGateBridge, "golden-gate-bridge", "San Francisco"],
+  [statueOfLiberty, "statue-of-liberty", "New York"],
   [helsinkiCathedral, "helsinki-cathedral", "Helsinki"],
   [pikePlaceMarket, "pike-place-market", "Seattle"],
   [annankatu24, "annankatu-24", "Helsinki"],
@@ -117,8 +119,10 @@ function keep() {
 $("reload").onclick = () => { keep(); window.location.reload(); };
 function label() {
   const { current } = view, guessed = current.facts.guessed.some(fact => /colors/i.test(fact));
+  const { form } = current.place;
   const colors = shown.look.wall?.color ? "The colors come from you." : guessed ? "The colors are a guess." : "The colors come from the map.";
-  const from = current.facts.measured?.length ? `A laser from an airplane measured the shape. ${colors}`
+  const from = form ? form.sight === "bridge" ? `The map gave the place and the kind of bridge. ${colors}` : "Shaped by hand, and put in its real place on the map."
+    : current.facts.measured?.length ? `A laser from an airplane measured the shape. ${colors}`
     : !current.mapped ? `The map gave the shape and the place. ${shown.look.wall?.color ? "You gave the colors. The windows" : "The colors, windows"} and doors are a guess that you can fix.`
     : shown.look.wall?.color || guessed ? `The shape comes from the map. ${colors}` : "The shape and the colors come from the map.";
   // A scan that was too slow for this model: the line says so and no more, because a person can make the building again. Every other
@@ -131,15 +135,15 @@ function label() {
   $("shops").hidden = !shops.length;
   $("shops").replaceChildren(...shops.slice(0, more > 1 ? 8 : 9).map(shop => tag("div", shop, { role: "listitem" })), ...(more > 1 ? [el("button", { type: "button", className: "tag", textContent: `${more} more`, onclick: () => $("real").click() })] : []));
   document.body.className = "";
-  $("wrong").hidden = !shown.own;
+  $("wrong").hidden = !shown.own || !!form; // the look of a building does not fit a bridge or a statue
   $("mine").classList.toggle("main", !shown.own);
-  $("mine").textContent = shown.own ? "Make another building" : "Make my building";
+  $("mine").textContent = shown.own ? "Make another place" : "Make a place near me";
   $("wrong").classList.toggle("main", !Object.keys(shown.look).length); // the next step, until a person takes it
   $("credit").replaceChildren(...current.credit.flatMap(({ text, url }, i) => [i ? ", " : "", el("a", { href: url, textContent: text.replace(" contributors", "") })]));
 }
 
 $("picks").append(...READY.map(([place, picture, city]) => {
-  const node = el("button", { type: "button", className: "pick", onclick: () => show({ place }, { about: `${city}. One of seven ready-made places.`, key: picture }) },
+  const node = el("button", { type: "button", className: "pick", onclick: () => show({ place }, { about: `${city}. One of nine ready-made places.`, key: picture }) },
     el("img", { src: `./places/${picture}.webp`, alt: "", width: 60, height: 60 }));
   node.dataset.key = picture;
   node.setAttribute("aria-label", `${place.name}, ${city}`);
@@ -185,7 +189,8 @@ function onMap({ status, message, position, buildings, chosen, shop }) {
   $("askline").textContent = message;
   if (status === "error" && buildings.length) return;
   const found = status === "found", first = found && $("card").hidden;
-  if (found) remember(position);
+  // a visit to a famous landmark far away says nothing about where a person looks for an address
+  if (found && !LANDMARKS.some(({ latitude, longitude }) => latitude === position.latitude && longitude === position.longitude)) remember(position);
   $("card").hidden = !found;
   $("start").hidden = $("search").hidden = found;
   $("ask").textContent = found ? "Found it" : "Where are you?";
@@ -196,20 +201,21 @@ function onMap({ status, message, position, buildings, chosen, shop }) {
 }
 /** What "Yes, make it in clay" asks for. An address is only the title: the maker puts no more than the number on the base of a home. */
 const wanted = ({ position, chosen, shop }) => ({ ...position, building: chosen.id, name: shop?.name || chosen.name || undefined });
+const STAR = "M12 1.5 15.1 8.6 22.8 9.3 17 14.4 18.7 22 12 18 5.3 22 7 14.4 1.2 9.3 8.9 8.6Z";
 /** What people call a building: the shop that was tapped, its own name, or its address. */
 const nameOf = ({ name, address }, tapped) => tapped?.name || name || address || "";
 function drawChoices() {
   const { buildings, chosen, shop } = spot, held = [...$("card").querySelectorAll("#who button, #tags button")].indexOf(document.activeElement);
   $("who").replaceChildren(...buildings.map((building, i) => {
-    const { id, distance, outline, shops } = building, name = nameOf(building, building === chosen && shop), kinds = [...new Set(shops?.map(s => s.sign))].slice(0, shops?.length > 3 ? 2 : 3);
-    const node = el("button", { type: "button", onclick: () => map.choose(id) }, plan(outline), `${i + 1}. ${name || (i ? "Next one" : "Closest")}`,
-      el("span", { textContent: distance < 1 ? "You are in it" : `${distance} m away` }));
+    const { id, distance, outline, shops, sight } = building, name = nameOf(building, building === chosen && shop), kinds = [...new Set(shops?.map(s => s.sign))].slice(0, shops?.length > 3 ? 2 : 3);
+    const node = el("button", { type: "button", onclick: () => map.choose(id) }, plan(outline, sight), `${i + 1}. ${name || (i ? "Next one" : "Closest")}`,
+      el("span", { textContent: distance < 1 ? (sight ? "You are at it" : "You are in it") : `${distance} m away` }));
     if (kinds.length) node.append(el("span", { className: "kinds", ariaLabel: `${shops.length} inside` }, ...kinds.map(sign), shops.length > kinds.length ? `+${shops.length - kinds.length}` : ""));
     node.setAttribute("aria-pressed", String(building === chosen));
     return node;
   }));
   const { shops } = chosen, list = shop ? [shop, ...(shops || []).filter(({ id }) => id !== shop.id)] : shops || [];
-  $("insideline").textContent = list.length ? "What is in it? Tap one to use its name."
+  $("insideline").textContent = chosen.sight ? "" : list.length ? "What is in it? Tap one to use its name."
     : shops ? "The map shows no shops in it." : shops === null ? "The list of shops did not load." : "Looking for shops inside.";
   $("tags").hidden = !list.length;
   $("tags").replaceChildren(...list.slice(0, 40).map(item => {
@@ -219,18 +225,19 @@ function drawChoices() {
   }));
   if (held >= 0) $("card").querySelectorAll("#who button, #tags button")[held < buildings.length ? held : buildings.length]?.focus({ preventScroll: true });
 }
-/** The outline of a building, as a small picture. */
-function plan(outline) {
+/** The outline of a building, as a small picture. A bridge is so long and thin that its line needs some weight, and a landmark such as a statue has no outline: it gets the star of the map. */
+function plan(outline, sight) {
+  if (sight && sight !== "bridge") return draw("svg", { viewBox: "0 0 24 24", "aria-hidden": "true" }, draw("path", { d: STAR }));
   const points = outline.flatMap(polygon => polygon[0]), low = [0, 1].map(k => Math.min(...points.map(p => p[k]))), high = [0, 1].map(k => Math.max(...points.map(p => p[k])));
   const size = Math.max(high[0] - low[0], high[1] - low[1]) * 1.1 || 1, middle = [0, 1].map(k => (low[k] + high[k]) / 2);
-  return draw("svg", { viewBox: "-.5 -.5 1 1", "aria-hidden": "true" }, draw("path", { "fill-rule": "evenodd", d: outline.flat().map(ring => `M${ring.map(([x, y]) => `${((x - middle[0]) / size).toFixed(3)} ${((middle[1] - y) / size).toFixed(3)}`).join("L")}Z`).join("") }));
+  return draw("svg", { viewBox: "-.5 -.5 1 1", "aria-hidden": "true", class: sight === "bridge" ? "long" : "" }, draw("path", { "fill-rule": "evenodd", d: outline.flat().map(ring => `M${ring.map(([x, y]) => `${((x - middle[0]) / size).toFixed(3)} ${((middle[1] - y) / size).toFixed(3)}`).join("L")}Z`).join("") }));
 }
 function reset() {
   map?.clear();
   $("card").hidden = true;
   $("start").hidden = $("search").hidden = false;
   $("ask").textContent = "Where are you?";
-  $("askline").textContent = "Use your location, type a place, or tap the map.";
+  $("askline").textContent = "Use your location, type a place, or tap the map. A star is a famous landmark.";
 }
 
 const location = createLocationTracker({
@@ -275,16 +282,19 @@ async function search() {
   const list = await findTowns(text, { limit: 4 });
   if (mine !== typed) return;
   const towns = list.map(town => option(town.name, `, ${town.state ? `${town.state}, ` : ""}${town.country}`, () => visit({ kind: "town", ...town })));
+  const landmarks = findLandmarks(text), famous = landmarks.map(place => option(place.name, `, ${place.area}`, () => visit(place)));
   const more = option(`Look up “${text}”`, "Search everywhere for it.", () => lookUp(text), { className: "look" });
   // the last suggestions stay until the new ones are here, so the list does not jump under a finger
   const old = [...$("towns").querySelectorAll(".guess")];
-  const fill = guesses => $("towns").replaceChildren(...(/\d/.test(text) ? [...guesses, ...towns] : [...towns, ...guesses]), more);
+  // "Seattle" is first of all a town, and only then the start of "Seattle Great Wheel"
+  const [first, then] = [false, true].map(late => famous.filter((_, i) => late === landmarks[i].area.toLowerCase().startsWith(text.toLowerCase())));
+  const fill = guesses => $("towns").replaceChildren(...first, ...(/\d/.test(text) ? [...guesses, ...towns] : [...towns, ...then, ...guesses]), more);
   for (const node of old) node.dataset.old = "";
   fill(old);
   const places = await finding;
   if (mine !== typed) return;
-  const known = new Set(list.map(({ name }) => name));
-  fill(places.filter(({ kind, name }) => kind !== "town" || !known.has(name)).map(place => { const node = placeOption(place); node.classList.add("guess"); return node; }));
+  const known = new Set(list.map(({ name }) => name)), stars = new Set(landmarks.map(({ name }) => name));
+  fill(places.filter(({ kind, name }) => !stars.has(name) && (kind !== "town" || !known.has(name))).map(place => { const node = placeOption(place); node.classList.add("guess"); return node; }));
 }
 /** Get ready while the keyboard opens: the addresses close by, and the way to the search services. */
 function warmUp() {
@@ -301,7 +311,7 @@ async function lookUp(text) {
   catch (error) { if (mine !== typed) return; trouble = error.message; }
   if (mine !== typed) return;
   if (list?.length) $("towns").replaceChildren(...list.map(placeOption));
-  else $("towns").replaceChildren(el("p", { textContent: trouble || "Nothing found. Add the town to it, or type only the town and find the building on the map." }));
+  else $("towns").replaceChildren(el("p", { textContent: trouble || "Nothing found. Add the town to it, or type only the town and find it on the map." }));
 }
 function visit(place) {
   stopLooking();
@@ -311,7 +321,7 @@ function visit(place) {
   $("towns").hidden = true;
   if (/town|street/.test(place.kind)) {
     map?.go({ ...place, across: place.kind === "town" ? 1600 : 500 });
-    $("askline").textContent = `${place.name}. Tap the building that you want.`;
+    $("askline").textContent = `${place.name}. Tap the place that you want.`;
   } else map?.stand(place);
 }
 $("town").oninput = search;
@@ -563,11 +573,11 @@ working("picture", async () => {
 working("model", async () => save(new File([await view.toGLB()], fileName("glb"), { type: "model/gltf-binary" })));
 
 $("real").onclick = () => {
-  const { facts: { fromMap, guessed, byHand, measured = [] }, shops } = view.current, inside = shops.map(({ name, kind }) => `${name} (${kind.toLowerCase()})`);
+  const { facts: { fromMap, guessed, byHand, published = [], measured = [] }, shops } = view.current, inside = shops.map(({ name, kind }) => `${name} (${kind.toLowerCase()})`);
   if (inside.length) inside.push("Shops move, so this list can be out of date.");
   $("laser").hidden = !SCAN;
   $("laserline").textContent = SCAN ? [laser?.status === "not-measured" ? `For this building: ${laser.message}` : "", laser?.detail ? `For a bug report: ${laser.detail}` : ""].filter(Boolean).join(" ") : "";
-  $("lists").replaceChildren(...[["Measured by a laser from an airplane", measured], ["From the map", fromMap], ["In this building, from the map", inside], ["Made by hand", byHand], ["Guessed by the clay maker", guessed]].filter(([, list]) => list.length)
+  $("lists").replaceChildren(...[["Measured by a laser from an airplane", measured], ["From the map", fromMap], ["In this building, from the map", inside], ["From published facts", published], ["Made by hand", byHand], ["Guessed by the clay maker", guessed]].filter(([, list]) => list.length)
     .map(([title, list]) => el("section", {}, el("h3", { textContent: title }), el("ul", {}, ...list.map(textContent => el("li", { textContent }))))));
   $("facts").showModal();
   $("facth").focus();

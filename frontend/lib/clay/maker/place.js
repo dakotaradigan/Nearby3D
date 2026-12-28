@@ -58,7 +58,7 @@ function polygons(geom) {
   return out;
 }
 // a building cut by a tile edge arrives in pieces: put it back together
-function whole(features) {
+export function whole(features) {
   const by = new Map();
   for (const f of features) {
     if (f.type !== 3 || f.props.is_underground === true) continue;
@@ -165,7 +165,7 @@ function within(polys, yard, n = 14) {
     }
   return all ? held / all : 0;
 }
-function middle(polys) {
+export function middle(polys) {
   let x = 0,
     y = 0,
     a = 0;
@@ -401,9 +401,13 @@ function ridgeOf(ring) {
   return [a * dx - b * dy, a * dy + b * dx, ux, uy, (long ? b1 - b0 : a1 - a0) / 2].map((v) => +v.toFixed(2));
 }
 
-/** One building (from `closest`) and its surroundings, in metres from its middle. This is what the clay maker reads. */
+/**
+ * One building (from `closest`) and its surroundings, in metres from its middle. This is what the clay maker reads.
+ * `building.frame` is for a sight that is no building (see bridges.js and sights.js): it says which piece of the world goes on the base.
+ */
 export async function gather(source, lat, lon, building, { seenFrom = null } = {}) {
-  const c = middle(building.polys),
+  const { frame } = building,
+    c = frame ? [...frame.middle] : middle(building.polys),
     r = Math.max(...building.polys.flatMap((p) => p[0].map((q) => hyp(q[0] - c[0], q[1] - c[1]))));
   // a tower needs a wider base, or it stands on a coin
   const own = ((await around(source, lat, lon, hyp(...c) + r, { buildings: ['building_part'] })).building_part || [])
@@ -411,13 +415,15 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
     .map((f) => parseFloat(f.props.height) || 0);
   const tall = Math.max(parseFloat(building.props.height) || (building.props.num_floors || 0) * 3.3, ...own),
     snug = Math.max(8, r) * (r < 20 ? 1.34 : 1.27);
-  let R = Math.max(snug, Math.min(tall / 2.3, snug * 3.2));
+  let R = frame ? frame.radius : Math.max(snug, Math.min(tall / 2.3, snug * 3.2));
+  // from far away only the main streets and the large buildings count
+  const far = frame && R > 260;
   const { segment: segments = [] } = await around(source, lat, lon, Math.max(hyp(...c) + R * 1.1, 90), { transportation: ['segment'] }),
     street = nearestStreet(segments, c, !!seenFrom),
     // the front is the side that the person looks at, or else the side on the street
     to = seenFrom ? [seenFrom[0] - c[0], seenFrom[1] - c[1]] : street?.at;
   // a small building stands back a little, so the street in front of it fits on the base
-  if (street && R === snug && r < 30) {
+  if (street && !frame && R === snug && r < 30) {
     const seen = withStreet(building.polys.flatMap((p) => p[0].map((q) => [q[0] - c[0], q[1] - c[1]])), street, to);
     if (seen && seen.R < snug * 1.45) {
       R = Math.max(seen.R, 8);
@@ -429,7 +435,7 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
   const L = await around(source, lat, lon, reach, {
     buildings: ['building', 'building_part'],
     base: ['land', 'land_use', 'water', 'infrastructure'],
-    places: ['place'],
+    ...(!frame && { places: ['place'] }),
   });
   const sh = ([x, y]) => [+(x - c[0]).toFixed(2), +(y - c[1]).toFixed(2)],
     rings = (p) => p.map((q) => tidy(q.map(sh))),
@@ -454,9 +460,12 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
   // what a stadium keeps on its ground (see `grounds`) is part of it, not a neighbour
   const kept = new Map((building.stands || []).map((s) => [s.id, s]));
   for (const b of whole(L.building || []))
-    if (b.id !== building.id && !kept.has(b.id))
+    if (b.id !== building.id && !kept.has(b.id) && !frame?.kept?.includes(b.id) && !frame?.clear?.(b.polys))
       for (const p of b.polys) {
+        if (far && Math.abs(ringArea(p[0])) < 0.006 * R * R) continue;
         const rs = rings(p);
+        // what stands under a bridge would grow through its road
+        if (frame && building.polys.some((q) => inPoly(q, ...middle([p])))) continue;
         if (near(rs))
           place.buildings.push({
             id: b.id,
@@ -489,6 +498,15 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
     }
   };
   for (const f of L.water || []) if (f.type === 3) area('water', f);
+  // a bay lies over the sea that it is a part of. Drawn twice, the water would cancel itself out
+  const wet = place.areas.filter((a) => a.kind === 'water');
+  if (wet.length > 1)
+    try {
+      const joined = union(...wet.map((a) => [a.rings.map((r) => [...r, r[0]])])).map((p) => ({ kind: 'water', tags: {}, rings: p.map((r) => r.slice(0, -1)) }));
+      place.areas = [...place.areas.filter((a) => a.kind !== 'water'), ...joined];
+    } catch {
+      /* keep the pieces */
+    }
   for (const f of L.land_use || [])
     if (f.type === 3) {
       if (GREEN.test(f.props.class)) area('green', f);
@@ -513,8 +531,8 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
     } else if (f.type === 3 && /^(pier|breakwater)$/.test(f.props.class)) area('pier', f);
     else if (f.type === 3 && f.props.class === 'parking') area('parking', f);
   }
-  if (street) place.street = street.name;
-  if (to) {
+  if (street && !frame) place.street = street.name;
+  if (to && !frame) {
     const l = hyp(...to) || 1;
     place.front = [+(to[0] / l).toFixed(3), +(to[1] / l).toFixed(3)];
   }
@@ -529,17 +547,18 @@ export async function gather(source, lat, lon, building, { seenFrom = null } = {
     const rail = p.subtype === 'rail' && /tram|light_rail|rail/.test(p.class),
       width = rail ? 1.5 : WIDTH[p.class];
     if (!width) continue;
+    if (frame && (/is_bridge/.test(rules) || (far && (rail || width < 10)))) continue;
     for (const g of f.geom)
       for (const l of clipLine(g.map(sh), rad))
         place.roads.push({
           kind: rail ? 'rail' : p.class,
-          width: p.subclass === 'alley' || p.subclass === 'driveway' ? 3.2 : p.subclass === 'sidewalk' ? 1.8 : width,
+          width: far ? Math.max(width, 0.034 * R) : p.subclass === 'alley' || p.subclass === 'driveway' ? 3.2 : p.subclass === 'sidewalk' ? 1.8 : width,
           sub: p.subclass,
           name: p['@name'],
           line: l.map((q) => q.map((v) => +v.toFixed(2))),
         });
   }
-  for (const f of L.place || []) {
+  for (const f of (!frame && L.place) || []) {
     const [x, y] = sh(f.geom[0][0]);
     if (hyp(x, y) > R) continue;
     const cat = f.props.basic_category || '';

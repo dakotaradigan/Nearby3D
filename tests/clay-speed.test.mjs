@@ -4,6 +4,7 @@ import assert from "node:assert/strict";
 import { moldClay, prepareClay } from "nearby3d/clay";
 import * as maker from "../frontend/lib/clay/built/maker.js";
 import code from "../frontend/lib/clay/built/worker.js";
+import { goldenGateBridge } from "../frontend/lib/clay/places.js";
 import { home } from "./fixtures/house.mjs";
 
 /**
@@ -111,4 +112,9 @@ test("a place that is molded ahead is not molded again", async () => {
   prepareClay({ place: ahead.place, name: "One" });
   assert.equal((await moldClay({ place: ahead.place, name: "Two" })).name, "Two");
   assert.equal((await moldClay({ place: ahead.place, name: "One" })).name, "One");
+});
+
+test("a bridge is bent along its way, also when it is worked in pieces", async () => {
+  const { mesh } = await maker.mold({ place: goldenGateBridge }, undefined, { light: () => [] });
+  assert(mesh.pos.length > 100000 && mesh.pos.every(Number.isFinite) && mesh.nrm.every(Number.isFinite) && mesh.idx.every(i => i < mesh.id.length));
 });

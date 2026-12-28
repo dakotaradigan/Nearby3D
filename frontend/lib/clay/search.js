@@ -33,8 +33,10 @@ export function readAddress(text, typing = false) {
   return { number, street: full.join(' '), rest };
 }
 
+// the service knows most bridges as a piece of street. A person who types the name of a bridge wants the bridge
+const BRIDGE = /(\bbridge|\bviaduct|\bcrossing|brücke|\bbrug|\bviadukt)$|^(pont|ponte|puente|viaduc|viaducto) (d'|d’|del?|della|di|du|des|neuf|vecchio)/i;
 const kindOf = ({ osm_key: key, type, housenumber, name }) =>
-  key === 'highway' || type === 'street' ? 'street' : key === 'place' || /^(city|district|locality|county|state|country)$/.test(type) ? 'town' : housenumber && !name ? 'address' : 'place';
+  key === 'highway' || type === 'street' ? (BRIDGE.test(name) ? 'place' : 'street') : key === 'place' || /^(city|district|locality|county|state|country)$/.test(type) ? 'town' : housenumber && !name ? 'address' : 'place';
 /** One answer of the service, in the words that a person needs to tell it from the others. */
 function read({ properties: p = {}, geometry }) {
   const [longitude, latitude] = geometry?.coordinates || [];
