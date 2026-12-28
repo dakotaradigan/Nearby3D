@@ -17,6 +17,8 @@ After a change in `frontend/lib/clay/maker`, run `npm run build:clay`. A test fa
 
 `npm run check:live` checks four public-location queries for the [map shapes](integration.md) through lookup, mesh generation, and GLB parsing. It needs network access to the configured map providers.
 
+`npm run check:stars` asks the public map about each star of the world map, and names the stars that do not stand on their landmarks. Run it after a change in `frontend/lib/clay/landmarks.js`.
+
 ## Put the demo on a website
 
 The home page of the demo needs no server of its own. GitHub Pages can serve it:

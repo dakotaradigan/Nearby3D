@@ -1,6 +1,6 @@
 // The "Where are you?" map: the whole world in clay colors, down to the outline of each building. See docs/clay.md.
 import { address, ask, wake } from './client.js';
-import { LANDMARKS } from './landmarks.js';
+import { landmarkIn, LANDMARKS } from './landmarks.js';
 import { SIGNS } from './signs.js';
 
 const COLOR = {
@@ -742,9 +742,9 @@ export async function createClayMap({
     }
     if (mine !== turn || over) return null;
     // a person who picks a landmark knows it by the name on the map, also where the map data has it in another language
-    const [first] = famous ? [result.buildings.find((b) => b.sight) || result.buildings[0]] : [];
+    const first = famous && landmarkIn(result.buildings);
     called = first && famous;
-    near = likely(first ? [{ ...first, name: famous }, ...result.buildings.filter((b) => b !== first)] : result.buildings);
+    near = likely(first ? [{ ...first, name: famous }, ...result.buildings.filter((b) => b !== first)] : famous ? [] : result.buildings);
     if (near.length) {
       const message = accuracy > 25 ? 'Your phone is not sure where you are. Check that it is the right one.' : 'Tap another one if this one is wrong.',
         closer = course({ latitude, longitude, across: around(near) });
@@ -754,7 +754,11 @@ export async function createClayMap({
       onState({ status: 'found', message, ...found() });
       lookInside(where, mine, message, famous ? null : name);
     } else {
-      onState({ status: 'empty', message: 'There is no building or bridge within 120 meters. Tap closer to one.', ...found() });
+      onState({
+        status: 'empty',
+        message: famous ? `The map did not show ${famous} this time. Try again, or tap a place near it.` : 'There is no building or bridge within 120 meters. Tap closer to one.',
+        ...found(),
+      });
     }
     return { sure: result.sure, buildings: near };
   }

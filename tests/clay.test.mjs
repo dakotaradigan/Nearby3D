@@ -12,6 +12,7 @@ import { bridges, gatherBridge } from "../frontend/lib/clay/maker/bridges.js";
 import { build } from "../frontend/lib/clay/maker/build.js";
 import { allRoof, arena, landmark } from "../frontend/lib/clay/maker/forms.js";
 import { clean, fromMap } from "../frontend/lib/clay/maker/look.js";
+import { landmarkIn } from "../frontend/lib/clay/landmarks.js";
 import { closest, gather, mapTags } from "../frontend/lib/clay/maker/place.js";
 import { LOGOS, logoOf } from "../frontend/lib/clay/maker/logos.js";
 import { gatherSight, SIGHTS, sights, under } from "../frontend/lib/clay/maker/sights.js";
@@ -702,6 +703,30 @@ test("a landmark made by hand stands at its real place, and takes the outline of
   assert(!kinds(made, "wall").length && !kinds(made, "roof").length);
   assert(topOf(made.pieces) > 1, "it is taller than its base is wide");
   assert.deepEqual(made.hand, ["The shape"]);
+});
+
+test("the name of a landmark never goes to the house next to it", () => {
+  const house = { id: "house", distance: 186 }, bridge = { id: "bridge", sight: "bridge", distance: 38 }, tower = { id: "tower", distance: 0 };
+  assert.equal(landmarkIn([house, bridge]), bridge, "a bridge that a person picked comes before a closer building");
+  assert.equal(landmarkIn([tower, house]), tower, "a landmark can be a building");
+  assert.equal(landmarkIn([house]), undefined);
+  assert.equal(landmarkIn([]), undefined);
+});
+
+test("the sea around a bridge is water, also where its pieces overlap and where it is a nature reserve", async () => {
+  // the map gives the bay and the ocean as two shapes. Their edges run a hair apart, and the reserve covers all of it
+  const map = world({
+    infrastructure: [crossing("long", "Harbor Bridge", "suspension", [flatBox(100, -10, 1300, 10)])],
+    water: [{ props: { id: "bay", class: "bay" }, rings: [flatBox(200, -900, 1200, 900)] }, { props: { id: "sea", class: "ocean" }, rings: [flatBox(200.0004, -900, 1200, 900.0003)] }],
+    land_use: [{ props: { id: "reserve", class: "nature_reserve", subtype: "protected" }, rings: [flatBox(-400, -900, 1800, 900)] }],
+  });
+  const here = toLatLon(.5 + 700 / 40075016.7, .5), [bridge] = await bridges(map, ...here), { areas } = await gatherBridge(map, ...here, bridge);
+  const covers = (kind, x, y) => areas.filter(area => area.kind === kind && area.rings.filter(ring => ring.reduce((odd, [ax, ay], i) => {
+    const [bx, by] = ring[(i + 1) % ring.length];
+    return ay > y !== by > y && x < (bx - ax) * (y - ay) / (by - ay) + ax ? !odd : odd;
+  }, false)).length % 2).length;
+  for (const spot of [[0, 100], [-300, -200], [300, 250]]) assert.deepEqual([covers("water", ...spot), covers("green", ...spot)], [1, 0], `sea at ${spot}`);
+  assert.deepEqual([covers("water", 560, 0), covers("green", 560, 0)], [0, 1], "and the shore stays green");
 });
 
 test("a famous landmark is found by the start of its name, and nothing is sent", () => {

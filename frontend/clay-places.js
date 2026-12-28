@@ -117,11 +117,16 @@ function keep() {
   try { sessionStorage.setItem("clay-again", JSON.stringify([look && Object.keys(look).length ? { ...options, look } : options, about])); } catch { /* no storage: the page starts with the first place */ }
 }
 $("reload").onclick = () => { keep(); window.location.reload(); };
+/** What is real about a bridge, in one line. "What is real?" has the rest. */
+function aboutBridge({ guessed, published = [] }, painted) {
+  const has = (facts, what) => facts.some(fact => fact.startsWith(what)), kind = "What kind of bridge", color = "The color";
+  return `The map gave the place${has([...guessed, ...published], kind) ? "" : " and the kind of bridge"}. The color ${painted ? "comes from you" : has(guessed, color) ? "is a guess" : has(published, color) ? "comes from published facts" : "comes from the map"}.`;
+}
 function label() {
   const { current } = view, guessed = current.facts.guessed.some(fact => /colors/i.test(fact));
   const { form } = current.place;
   const colors = shown.look.wall?.color ? "The colors come from you." : guessed ? "The colors are a guess." : "The colors come from the map.";
-  const from = form ? form.sight === "bridge" ? `The map gave the place and the kind of bridge. ${colors}` : "Shaped by hand, and put in its real place on the map."
+  const from = form ? form.sight === "bridge" ? aboutBridge(current.facts, shown.look.wall?.color) : "Shaped by hand, and put in its real place on the map."
     : current.facts.measured?.length ? `A laser from an airplane measured the shape. ${colors}`
     : !current.mapped ? `The map gave the shape and the place. ${shown.look.wall?.color ? "You gave the colors. The windows" : "The colors, windows"} and doors are a guess that you can fix.`
     : shown.look.wall?.color || guessed ? `The shape comes from the map. ${colors}` : "The shape and the colors come from the map.";

@@ -1,6 +1,6 @@
 {
   "name": "nearby3d",
-  "version": "0.17.0",
+  "version": "0.17.1",
   "description": "Real places as little clay mementos you can spin, for apps, social experiences, and games.",
   "type": "module",
   "license": "MIT",
@@ -65,6 +65,7 @@
     "dev": "node scripts/serve-demo.mjs",
     "build:clay": "node scripts/build-clay.mjs",
     "check:live": "node scripts/check-live.mjs",
+    "check:stars": "node scripts/check-stars.mjs",
     "build:world": "node scripts/build-world.mjs",
     "build:scans": "node scripts/build-scans.mjs"
   },

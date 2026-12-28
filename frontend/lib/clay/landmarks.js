@@ -52,7 +52,7 @@ Great Pyramid of Giza|Egypt|29.9792,31.1342|pyramid of khufu,cheops
 Great Sphinx of Giza|Egypt|29.97526,31.13758
 Taj Mahal|Agra|27.1751,78.0421
 Singapore Flyer|Singapore|1.28929,103.86314|ferris wheel
-Lupu Bridge|Shanghai|31.1913,121.4747
+Lupu Bridge|Shanghai|31.1912,121.4764
 Akashi Kaikyo Bridge|Kobe|34.6166,135.0216|akashi bridge
 Sydney Harbour Bridge|Sydney|-33.8523,151.2108|harbor bridge
 Sydney Opera House|Sydney|-33.8568,151.2153`;
@@ -76,6 +76,12 @@ const KEYS = LIST.split('\n').map((line) => {
   const [name, , , other = ''] = line.split('|');
   return [name, ...other.split(',')].map(plain).filter(Boolean);
 });
+
+/**
+ * Which of these buildings (from `findBuildings`, at the position of a landmark) is the landmark: a bridge or a statue, or else the building at that very point.
+ * Undefined if the map shows none of them. The house next to it is never the landmark.
+ */
+export const landmarkIn = (buildings) => buildings.find((b) => b.sight) || buildings.find((b) => b.distance < 5);
 
 /** Famous landmarks with a name that starts with `text`, or that has a word that does. It sends nothing to a server. */
 export function findLandmarks(text, { limit = 3 } = {}) {
