@@ -73,29 +73,32 @@ export function span({ add, put, shape, T, G, R, PAL, water, rand, paint, clayif
     towers = b.towers.map((t) => ({ ...t, s: S(t.at), y: G + up * (b.top ? t.h / b.top : 1) })).sort((p, q) => p.s - q.s).filter((t) => t.s > s0 + 0.02 && t.s < s1 - 0.02);
   const lift = (s) => (hump ? hump * (1 - clamp((2 * (s - s0)) / (s1 - s0) - 1, -1, 1) ** 2) : 0),
     top = (s) => yD + lift(s),
-    bend = (g) => {
-      const pos = new Float32Array(g.pos.length),
-        nrm = new Float32Array(g.nrm.length);
-      for (let i = 0; i < pos.length; i += 3) {
-        const { x, z, t } = at(g.pos[i]),
-          d = g.pos[i + 2],
-          s = g.pos[i],
-          k = hump ? clamp((g.pos[i + 1] - G) / deck, 0, 1) : 0;
-        pos[i] = x - t[1] * d;
-        pos[i + 1] = g.pos[i + 1] + k * lift(s);
-        pos[i + 2] = z + t[0] * d;
-        let [ns, ny, nd] = [g.nrm[i], g.nrm[i + 1], g.nrm[i + 2]];
-        if (k) {
-          ns -= ny * k * ((lift(s + 0.01) - lift(s - 0.01)) / 0.02);
-          const l = hyp(ns, ny, nd) || 1;
-          [ns, ny, nd] = [ns / l, ny / l, nd / l];
-        }
-        nrm[i] = ns * t[0] - nd * t[1];
-        nrm[i + 1] = ny;
-        nrm[i + 2] = ns * t[1] + nd * t[0];
-      }
-      return { pos, nrm, idx: g.idx };
-    },
+    /** How much of the hump a point at height `y` takes. */
+    part = (y) => (hump ? clamp((y - G) / deck, 0, 1) : 0),
+    /** A lump made along a straight line, now along the way. */
+    bend = (lump) =>
+      lump.moved(
+        (p, i) => {
+          const [s, y, d] = [p[i], p[i + 1], p[i + 2]],
+            { x, z, t } = at(s);
+          p[i] = x - t[1] * d;
+          p[i + 1] = y + part(y) * lift(s);
+          p[i + 2] = z + t[0] * d;
+        },
+        (n, i, s, y) => {
+          const { t } = at(s),
+            k = part(y);
+          let [ns, ny, nd] = [n[i], n[i + 1], n[i + 2]];
+          if (k) {
+            ns -= ny * k * ((lift(s + 0.01) - lift(s - 0.01)) / 0.02);
+            const l = hyp(ns, ny, nd) || 1;
+            [ns, ny, nd] = [ns / l, ny / l, nd / l];
+          }
+          n[i] = ns * t[0] - nd * t[1];
+          n[i + 1] = ny;
+          n[i + 2] = ns * t[1] + nd * t[0];
+        },
+      ),
     M = (kind, f, box, h, color, o) => add(kind, bend(mesh(f, box, h)), color, o),
     /** A long piece is made in lengths, so that it grows from one end to the other. */
     lengths = (a, z, n, make) => {

@@ -1,5 +1,5 @@
 // The "Where are you?" map: the whole world in clay colors, down to the outline of each building. See docs/clay.md.
-import { address, ask } from './client.js';
+import { address, ask, wake } from './client.js';
 import { LANDMARKS } from './landmarks.js';
 import { SIGNS } from './signs.js';
 
@@ -97,6 +97,12 @@ const readSmaller = () =>
     ({ default: towns }) => readTowns(towns),
     () => ((smaller = null), []),
   ));
+
+/** Load what a map needs before a person opens one: the coasts and the towns, and where the newest streets are. */
+export async function prepareClayMap({ tiles } = {}) {
+  // a map that does not load says so when a person opens it
+  await Promise.allSettled([readWorld(), ask({ ready: { tiles: address(tiles) } })]);
+}
 
 /** Towns whose name starts with `text`, or has a word that does, largest first. */
 export async function findTowns(text, { limit = 6 } = {}) {
@@ -267,12 +273,12 @@ export async function createClayMap({
     draw();
   }
 
-  /** Stop where we are, because a hand took over or the next flight starts. */
-  const halt = () => {
-    flight?.landed();
+  /** Stop where we are: `down` when the flight has landed, or else because a hand took over or the next flight starts. */
+  const halt = (down = false) => {
+    flight?.landed(down);
     flight = null;
   };
-  /** Fly there: up, over, and down again (van Wijk and Nuij, "Smooth and efficient zooming and panning"). Resolves on landing. */
+  /** Fly there: up, over, and down again (van Wijk and Nuij, "Smooth and efficient zooming and panning"). Resolves on landing, with false when something stopped it. */
   async function fly(x, y, to) {
     opened = true;
     halt();
@@ -291,7 +297,8 @@ export async function createClayMap({
     if (calm.matches || !w || !Number.isFinite(length) || length < 0.01) {
       [cx, cy, k] = [x, y, to];
       fit();
-      return draw();
+      draw();
+      return true;
     }
     const [x0, y0] = [cx, cy];
     let landed;
@@ -299,7 +306,7 @@ export async function createClayMap({
     flight = {
       landed,
       start: performance.now(),
-      time: clamp(length * 330, 350, 2800),
+      time: clamp(length * 130, 250, 1100),
       goal: [x, y, to],
       at(t) {
         const s = t * length;
@@ -311,10 +318,12 @@ export async function createClayMap({
     draw();
     return landing;
   }
-  function go({ latitude, longitude, across: wide = across }) {
+  /** The point and the scale of a flight. */
+  function course({ latitude, longitude, across: wide = across }) {
     const [x, y] = toWorld({ latitude, longitude });
-    return fly(x, y, clamp(kFor(wide, y), least(), metres(y) * 6));
+    return [x, y, clamp(kFor(wide, y), least(), metres(y) * 6)];
   }
+  const go = (to) => fly(...course(to));
   const goHome = () => fly(cx, HOME, least());
 
   // ---------- tiles ----------
@@ -385,7 +394,7 @@ export async function createClayMap({
       if (t < 1) draw();
       else {
         [cx, cy, k] = flight.goal;
-        halt();
+        halt(true);
         fit();
       }
     }
@@ -720,23 +729,28 @@ export async function createClayMap({
     chosen = 0;
     shop = tapped && { ...tapped, at: [0, 0] };
     onState({ status: 'looking', message: 'Looking for what is closest.', ...found() });
-    const arrived = go({ latitude, longitude, across: 220 });
-    let result;
+    const flown = go({ latitude, longitude, across: 220 });
+    let result,
+      down = false;
+    flown.then(() => (down = true));
+    wake(); // the person may want this building in clay
     try {
-      result = await ask({ find: { ...where, addresses: true } }, listeners.signal);
+      result = await ask({ find: { ...where, addresses: true, quick: !famous } }, listeners.signal);
     } catch (error) {
       if (mine === turn && !over) onState({ status: 'error', message: 'The map did not answer. Try again.', error, ...found() });
       return null;
     }
-    await arrived;
     if (mine !== turn || over) return null;
     // a person who picks a landmark knows it by the name on the map, also where the map data has it in another language
     const [first] = famous ? [result.buildings.find((b) => b.sight) || result.buildings[0]] : [];
-    near = likely(first ? [{ ...first, name: famous }, ...result.buildings.filter((b) => b !== first)] : result.buildings);
     called = first && famous;
+    near = likely(first ? [{ ...first, name: famous }, ...result.buildings.filter((b) => b !== first)] : result.buildings);
     if (near.length) {
-      go({ latitude, longitude, across: around(near) });
-      const message = accuracy > 25 ? 'Your phone is not sure where you are. Check that it is the right one.' : 'Tap another one if this one is wrong.';
+      const message = accuracy > 25 ? 'Your phone is not sure where you are. Check that it is the right one.' : 'Tap another one if this one is wrong.',
+        closer = course({ latitude, longitude, across: around(near) });
+      // no wait for the map: it lands behind the answer, and then it comes closer
+      if (down) fly(...closer);
+      else flown.then((landed) => landed && mine === turn && !over && fly(...closer));
       onState({ status: 'found', message, ...found() });
       lookInside(where, mine, message, famous ? null : name);
     } else {
@@ -744,7 +758,7 @@ export async function createClayMap({
     }
     return { sure: result.sure, buildings: near };
   }
-  /** Which shops and other places are in these buildings? This takes longer, because a city center has thousands. */
+  /** Which shops and other places are in these buildings, and is there a bridge? This takes longer, because a city center has thousands. */
   async function lookInside(where, mine, message, name) {
     const list = await ask({ find: { ...where, shops: true } }, listeners.signal).then(
       ({ buildings }) => buildings,
@@ -757,6 +771,11 @@ export async function createClayMap({
       },
       touched = chosen > 0 || shop,
       named = name && !touched && list.map((b) => [b, sameName(b.name, name) ? null : b.shops.find((s) => sameName(s.name, name))]).find(([b, s]) => s || sameName(b.name, name));
+    // a bridge takes its place among the buildings, unless the person already picked one
+    if (!touched && list.some((b) => b.sight && !near.some(({ id }) => id === b.id))) {
+      near = likely(list).map((b) => near.find(({ id }) => id === b.id) || { address: null, ...b });
+      if (!named) go({ ...where, across: around(near) });
+    }
     near = near.map(know);
     if (named) {
       // the point of a school is often in the middle of its field, so go by the name

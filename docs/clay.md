@@ -358,4 +358,24 @@ Errors have a `code` and a `message` that you can show to people.
 
 ## Size and speed
 
-An app loads about 200 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. The map adds about 220 KB (gzipped) for the coasts and the towns, only when it opens. A search for a small town adds about 430 KB once. In tests on a cloud computer without a graphics card, a place took shape in 3 to 7 seconds and its soft light followed 5 to 25 seconds later. Phones are not measured yet.
+An app loads about 200 KB (gzipped) for the maker and 140 KB for Three.js, only when it makes the first place. The map adds about 220 KB (gzipped) for the coasts and the towns, only when it opens. A search for a small town adds about 430 KB once. In tests on a cloud computer without a graphics card, a place takes shape 0.3 to 0.9 seconds after its map data is there, and its soft light follows 0.2 to 0.4 seconds later. The show that sculpts it takes about 2 seconds. Phones are not measured yet.
+
+The maker uses up to three processor cores: one worker molds, and it hires two helpers from its own code. Where a browser refuses that, one worker does all of it and gives the same clay. The soft light needs a browser from 2023 or later (WebAssembly with SIMD). An older one shows the clay in an even light.
+
+### No wait after a tap
+
+Most of the wait is for the map data, so start before the person decides:
+
+```js
+import { createClayMap, prepareClay, prepareClayMap } from "nearby3d";
+
+prepareClayMap(); // when the page has nothing else to do
+const map = await createClayMap({
+  container: "#map",
+  onState({ position, chosen }) {
+    if (chosen) prepareClay({ ...position, building: chosen.id });
+  },
+});
+```
+
+`show`, `createClayPlace` or `moldClay` with **the same options** then has the clay at once. Only the last place is kept, and it is given out one time. `prepareClay` downloads what the place would download, 1 to 3 MB in a city, also when the person then picks another building. So leave it out when `navigator.connection?.saveData` is true.

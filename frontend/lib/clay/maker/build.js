@@ -287,56 +287,50 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
   // one color for all the seats of a stadium
   let seatColor;
   const seats = () => (seatColor ||= rand.pick(SEATS));
-  const add = (kind, g, color, o = {}) => {
-    if (!g.idx.length) return;
-    const p = g.pos,
-      a = [1e9, 1e9, 1e9],
-      b = [-1e9, -1e9, -1e9];
-    for (let i = 0; i < p.length; i++) {
-      const k = i % 3;
-      if (p[i] < a[k]) a[k] = p[i];
-      if (p[i] > b[k]) b[k] = p[i];
-    }
+  // nobody shapes the clay of a piece before it is asked for (see mesh in sdf.js)
+  const add = (kind, lump, color, o = {}) =>
     pieces.push({
       kind,
-      ...g,
+      lump,
       color,
       gloss: 0,
-      c: a.map((v, i) => (v + b[i]) / 2),
-      half: a.map((v, i) => (b[i] - v) / 2),
-      pivot: [(a[0] + b[0]) / 2, a[1], (a[2] + b[2]) / 2],
       stage: 0,
       order: 0,
       ...o,
+      get pos() {
+        return lump.pos;
+      },
+      get idx() {
+        return lump.idx;
+      },
     });
-  };
   const cache = new Map(),
     shape = (key, f, b, h) => {
       if (!cache.has(key)) cache.set(key, mesh(f, b, h));
       return cache.get(key);
     };
   // place a small shape: turn about y, then roll, scale, move
-  const put = (g, [x, y, z], a = 0, s = 1, roll = 0) => {
-    const n = g.pos.length,
-      p = new Float32Array(n),
-      q = new Float32Array(n),
-      c = Math.cos(a),
+  const put = (lump, [x, y, z], a = 0, s = 1, roll = 0) => {
+    const c = Math.cos(a),
       d = Math.sin(a),
       e = Math.cos(roll),
-      f = Math.sin(roll);
-    for (let i = 0; i < n; i += 3)
-      for (const [A, B, k, t] of [
-        [g.pos, p, s, [x, y, z]],
-        [g.nrm, q, 1, [0, 0, 0]],
-      ]) {
-        const u = A[i] * e - A[i + 1] * f,
-          v = A[i] * f + A[i + 1] * e,
-          w = A[i + 2];
-        B[i] = (u * c + w * d) * k + t[0];
-        B[i + 1] = v * k + t[1];
-        B[i + 2] = (-u * d + w * c) * k + t[2];
-      }
-    return { pos: p, nrm: q, idx: g.idx };
+      f = Math.sin(roll),
+      turn = (p, i) => {
+        const u = p[i] * e - p[i + 1] * f,
+          v = p[i] * f + p[i + 1] * e,
+          w = p[i + 2];
+        p[i] = u * c + w * d;
+        p[i + 1] = v;
+        p[i + 2] = -u * d + w * c;
+      };
+    return lump.moved((p, i) => {
+      const u = p[i] * e - p[i + 1] * f,
+        v = p[i] * f + p[i + 1] * e,
+        w = p[i + 2];
+      p[i] = (u * c + w * d) * s + x;
+      p[i + 1] = v * s + y;
+      p[i + 2] = (-u * d + w * c) * s + z;
+    }, turn);
   };
   const flat = (fld, y0, y1, h = 0.015, r = 0.008, extra) => {
     const [a, b, c, d] = fld.box,
@@ -658,8 +652,9 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
             : 'flat';
     const f = (v.f = new Field(v.polys, 0.007, 0.12, v.tiny ? 0.002 : 0.011));
     if (v.roof === 'dome' && v.under && !v.under.main && !v.tiny && v.y1 - v.y0 < 0.25) {
-      for (let i = 0; i < f.g.length; i++) f.g[i] -= 0.01;
-      f.min -= 0.01;
+      const { g, min } = f;
+      for (let i = 0; i < g.length; i++) g[i] -= 0.01;
+      f.min = min - 0.01;
     }
     // a roof as high as its building: a glass pyramid, a tent. It is all roof, so it keeps its full height
     const tent = !crafted && !v.shell && allRoof({ ...v.tags, height: v.H, min_height: v.min });
@@ -907,7 +902,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
     }
     return d;
   };
-  add('slab', mesh(slabF, [-1.06, -SL - 0.02, -1.06, 1.06, 0.02, 1.06], 0.0088), slab, { stage: 1, pivot: [0, -SL, 0] });
+  add('slab', mesh(slabF, [-1.06, -SL - 0.02, -1.06, 1.06, 0.02, 1.06], 0.0088), slab, { stage: 1, pivot: [0, -SL, 0], fixed: `slab ${coord}` });
   L_.forEach((g, i) => {
     if (!g.rs.length) return;
     const F = new Field([g.rs], 0.0028, 0.02, 0),
@@ -920,21 +915,23 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       ),
       mid = (a + c) / 2 + g.x,
       by = -SL / 2 - size * 0.33;
-    const o = { pos: new Float32Array(m.pos.length), nrm: new Float32Array(m.pos.length), idx: m.idx };
-    for (let q = 0; q < m.pos.length; q += 3) {
-      const u = (m.pos[q] + g.x) / 1.0,
-        r = 1.006 + m.pos[q + 2] + 0.004,
-        sn = Math.sin(u),
-        cs = Math.cos(u);
-      o.pos[q] = r * sn;
-      o.pos[q + 1] = m.pos[q + 1] + by;
-      o.pos[q + 2] = r * cs;
-      const nx = m.nrm[q],
-        nz = m.nrm[q + 2];
-      o.nrm[q] = nx * cs + nz * sn;
-      o.nrm[q + 1] = m.nrm[q + 1];
-      o.nrm[q + 2] = nz * cs - nx * sn;
-    }
+    // bent around the edge of the slab
+    const o = m.moved(
+      (p, i) => {
+        const u = p[i] + g.x,
+          r = 1.006 + p[i + 2] + 0.004;
+        p[i] = r * Math.sin(u);
+        p[i + 1] += by;
+        p[i + 2] = r * Math.cos(u);
+      },
+      (n, i, x) => {
+        const u = x + g.x,
+          nx = n[i],
+          nz = n[i + 2];
+        n[i] = nx * Math.cos(u) + nz * Math.sin(u);
+        n[i + 2] = nz * Math.cos(u) - nx * Math.sin(u);
+      },
+    );
     add('letter', o, PAL.trim, { stage: 9, order: i, pivot: [Math.sin(mid), by + size * 0.3, Math.cos(mid)] });
   });
   add(
@@ -949,7 +946,7 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
       0.0135,
     ),
     paved ? PAL.pave : PAL.grass,
-    { stage: 2, pivot: [0, 0, 0] },
+    { stage: 2, pivot: [0, 0, 0], fixed: 'ground' },
   );
   const inUnits = (a) => TR(a.rings),
     clear = (x, z, d) => vols.every((v) => v.f.at(x, z) > d) && nb.every((q) => !inside(q.polys, x, z)) && hyp(x, z) < 0.93 - d;
@@ -1938,9 +1935,8 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
         [a - 0.02, -d - 0.02, -D - 0.01, cc + 0.02, -b + 0.02, D + 0.01],
         Math.max(0.0042, size * 0.034),
       );
-      m.pos = m.pos.slice();
-      for (let q = 0; q < m.pos.length; q += 3) m.pos[q] += g.x;
-      add('sign', put(m, [x, y, z], A), color, { ...o, order: o.order + i * 0.06 });
+      const along = m.moved((p, i) => (p[i] += g.x));
+      add('sign', put(along, [x, y, z], A), color, { ...o, order: o.order + i * 0.06 });
     });
     return gl[0]?.w || 0;
   };
@@ -2901,17 +2897,6 @@ export function build(place, { name, font, slab = '#c96f4a', look = null, paint 
 
   if (folk.length) guess.push('The little people');
 
-  // gentle hand wobble over everything, so no line is ruler-straight
-  for (const p of pieces) {
-    if (p.kind === 'slab' || p.kind === 'letter') continue;
-    for (let i = 0; i < p.pos.length; i += 3) {
-      const [x, y, z] = [p.pos[i], p.pos[i + 1], p.pos[i + 2]],
-        k = smooth(0, 0.4, y);
-      p.pos[i] += noise(x * 2.1, y * 2.6, z * 2.1) * 0.017 * k;
-      p.pos[i + 2] += noise(x * 2.1 + 9, y * 2.6, z * 2.1) * 0.017 * k;
-      p.pos[i + 1] += noise(x * 2.4, 5, z * 2.4) * 0.012 * k;
-    }
-  }
   if (!(crafted && place.hand) && !sight) real.unshift('The building outline');
   if (tags.start_date) real.push(`The year it was built, ${tags.start_date}`);
   if (scan?.from?.year) laser.push(`The year of the flight, ${scan.from.year}`);

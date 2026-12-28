@@ -4,7 +4,7 @@ const desks = {};
 
 function open(code, desk) {
   const url = URL.createObjectURL(new Blob([code], { type: 'text/javascript' })),
-    worker = new Worker(url),
+    worker = new Worker(url, { name: desk }),
     jobs = new Map();
   let ids = 0,
     running = false,
@@ -16,7 +16,7 @@ function open(code, desk) {
   };
   const rest = () => {
     clearTimeout(idle);
-    if (!jobs.size) idle = setTimeout(close, 30000);
+    if (!jobs.size) idle = setTimeout(close, desk === 'map' ? 120000 : 30000); // the map has read its tables of contents, and the others hold more memory
   };
   return {
     up: new Promise((ok, no) => {
@@ -96,11 +96,14 @@ async function maker(desk) {
   return desks[desk];
 }
 
+/** Start the worker that molds, so that it is ready when the first order comes. */
+export const wake = () => void maker('clay');
+
 /** The maker runs in a worker that has no address of its own, so a path must become a full address first. */
 export const address = (tiles) => tiles && (typeof document === 'undefined' ? String(tiles) : new URL(tiles, document.baseURI).href);
 
 /**
- * @param request { mold }, { find }, { collect }, { locate }, { nearby }, { signs }, { street } or { scan }.
+ * @param request { mold }, { find }, { collect }, { locate }, { nearby }, { ready }, { signs }, { street } or { scan }.
  * @returns a promise of the result. For a mold it is the soft light, and `onShape` gets the clay before that. A scan tells `onNote` how far it is.
  */
 export async function ask(request, signal, onShape, onNote) {

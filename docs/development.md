@@ -9,7 +9,7 @@ npm pack --dry-run
 
 The Python tests need the packages in `requirements.txt`.
 
-After a change in `frontend/lib/clay/maker`, run `npm run build:clay`. A test fails if the built files are old.
+After a change in `frontend/lib/clay/maker`, run `npm run build:clay`. A test fails if the built files are old. The soft light in `maker/light.ts` is AssemblyScript, which the same command turns into WebAssembly.
 
 `npm run build:world` makes `world.js` and `towns.js` in `frontend/lib/clay` again, with the coasts and the town names.
 

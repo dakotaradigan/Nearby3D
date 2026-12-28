@@ -1,16 +1,17 @@
 // The maker's front door: a position or a place goes in, clay comes out. The same code runs in a browser worker, on the page, and in Node.
 import letters from 'nearby3d:letters';
 import { addresses, locate as locateIn, nearby as nearbyIn } from './addresses.js';
-import { bridges, gatherBridge } from './bridges.js';
+import { BRIDGE, bridges, gatherBridge } from './bridges.js';
 import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { allRoof, arena } from './forms.js';
-import { join, shade, soften } from './pack.js';
+import { jobsOf, join, shapeJob } from './pack.js';
+import { shade } from './light.js';
 import { closest, gather, inPoly, mapTags } from './place.js';
 import { gatherSight, sights as landmarks, under } from './sights.js';
 import { boards as boardsOf, inside, known, signs as signsOf, written } from './shops.js';
 import { draw } from './street.js';
-import { newest, overture } from './tiles.js';
+import { around, newest, overture } from './tiles.js';
 
 const MAP_CREDIT = [
   { text: '© OpenStreetMap contributors', url: 'https://www.openstreetmap.org/copyright' },
@@ -24,6 +25,19 @@ const SCAN_CREDIT = {
 export const fault = (code, message) => Object.assign(new Error(message), { code });
 
 // the letters on the base, in the form that build.js reads
+const drawn = new Map(),
+  strokes = (letter, path) => {
+    if (!drawn.has(letter))
+      drawn.set(
+        letter,
+        [...path.matchAll(/([MLQCZ])([^MLQCZ]*)/g)].map(([, type, at]) => {
+          const n = at.split(' ').map(Number),
+            [x, y] = n.slice(-2);
+          return n.length > 2 ? { type, x1: n[0], y1: n[1], x2: n[2], y2: n[3], x, y } : { type, x, y };
+        }),
+      );
+    return drawn.get(letter);
+  };
 let font;
 const bagel = () =>
   (font ||= {
@@ -35,11 +49,9 @@ const bagel = () =>
           letter,
           index: letter in letters.letters ? 1 : 0,
           advanceWidth,
-          commands: [...path.matchAll(/([MLQCZ])([^MLQCZ]*)/g)].map(([, type, at]) => {
-            const n = at.split(' ').map(Number),
-              [x, y] = n.slice(-2);
-            return n.length > 2 ? { type, x1: n[0], y1: n[1], x2: n[2], y2: n[3], x, y } : { type, x, y };
-          }),
+          get commands() {
+            return strokes(letter, path);
+          },
         };
       }),
     getKerningValue: (a, b) => letters.kern[a.letter + b.letter] || 0,
@@ -77,8 +89,12 @@ const lookup = async (where) => {
   const [lat, lon] = spot(where),
     { accuracy = 10, heading = null, tiles } = where,
     map = await source(tiles),
-    [{ list: homes, sure }, spans] = await Promise.all([closest(map, lat, lon, { accuracy, heading }), bridges(map, lat, lon).catch(() => [])]),
-    sights = [...landmarks(lat, lon, where.name, where.building), ...spans],
+    marks = landmarks(lat, lon, where.name, where.building),
+    crossing = bridges(map, lat, lon).catch(() => []),
+    { list: homes, sure } = await closest(map, lat, lon, { accuracy, heading });
+  // to rule out a bridge takes a large piece of the map. Next to an ordinary building, a quick answer does not wait for it
+  if (where.quick && !marks.length && homes[0]?.distance < 25 && homes[0].props.class !== 'bridge_structure' && !BRIDGE.test(where.name || '')) return { map, lat, lon, list: homes, homes, sure };
+  const sights = [...marks, ...(await crossing)],
     // the steel towers of a bridge are a part of it, and so is the outline that the map draws for a landmark
     own = (b) =>
       sights.some((s) =>
@@ -98,6 +114,13 @@ function named(b, shops = [], picked) {
 /** The buildings around a position, best guess first. With `shops`, also the shops and other places inside each one. With `addresses`, also its house number and street. */
 export const find = (where) =>
   onMap(async () => {
+    // ask for the list of addresses now, and read it when the buildings are known. It stays in memory
+    if (where.addresses) {
+      const at = spot(where);
+      source(where.tiles)
+        .then((map) => around(map, ...at, 130, { addresses: ['address'] }))
+        .catch(() => {});
+    }
     const { map, lat, lon, list, homes: buildings, sure } = await lookup(where),
       [shops, homes] = await Promise.all([
         where.shops && inside(map, lat, lon, 130, buildings),
@@ -151,6 +174,9 @@ export const collect = (where) =>
     };
   });
 
+/** Find the map and read its tables of contents, so that the first question gets a quick answer. */
+export const ready = ({ tiles } = {}) => onMap(async () => (await source(tiles)).ready?.());
+
 /** Where a house number is on a street, near a position. */
 export const locate = (where) =>
   onMap(async () => {
@@ -197,33 +223,45 @@ const keepsShape = ({ parts, tags }, look) =>
 
 /**
  * Mold one place. `onShape` gets the clay as soon as it stands. The promise resolves a little later with its soft light.
- * @param light (mesh, paper, rays) -> results for `soften`. A worker hands in its own, which shares the work.
+ * @param crew the helpers of a worker, see worker.js. `share(order)` lets them shape some of the clay, and `light` some of the light
  */
-export async function mold(order, onShape = () => {}, light = (mesh, paper, rays) => [shade(mesh, paper, { rays })]) {
+export async function mold(order, onShape = () => {}, crew = {}) {
   const place = order.place || (await collect(order));
   if (!Array.isArray(place.target?.[0]?.[0]) || !(place.radius > 0)) throw fault('place', 'This place has no building outline.');
-  if (!place.scan) return work(order, place, onShape, light);
+  if (!place.scan) return work({ ...order, place }, onShape, crew);
   // A laser scan is new ground for the maker. A scan that it cannot build must never cost a person their place: then the map gives the shape, as before
   let stands = false;
   try {
     return await work(
-      order,
-      place,
+      { ...order, place },
       (shape) => {
         stands = true;
         onShape(shape);
       },
-      light,
+      crew,
     );
   } catch (e) {
     if (stands || e.code) throw e;
     const { scan, ...plain } = place,
       told = (made) => ({ ...made, info: { ...made.info, unbuilt: String(e?.message || e) } });
-    return told(await work(order, plain, (shape) => onShape(told(shape)), light));
+    return told(await work({ ...order, place: plain }, (shape) => onShape(told(shape)), crew));
   }
 }
-async function work(order, place, onShape, light) {
-  const own = order.look && typeof order.look === 'object' ? order.look : null,
+async function work(order, onShape, { share, light }) {
+  const helped = share?.(order), // the helpers start with the same draft
+    { pieces, info } = draft(order),
+    mesh = await join(pieces, helped).catch((e) => {
+      if (/WebAssembly/.test(e.message))
+        throw fault('blocked', "The page's security policy blocks WebAssembly. Add 'wasm-unsafe-eval' to its script-src.");
+      throw e;
+    });
+  onShape({ mesh, info });
+  return { mesh, info, light: await shade(mesh, info.paper, { rays: order.rays, share: light }) };
+}
+/** What stands where, in which color: the pieces of a place, with clay that nobody has shaped yet, and what an app gets to know about it. The same order gives the same draft. */
+export function draft(order) {
+  const { place } = order,
+    own = order.look && typeof order.look === 'object' ? order.look : null,
     guess = fromMap(place, own?.type),
     // what is not in `look` stays as the map has it
     look = own ? clean({ ...merge(guess, own, (own.floors || own.front) && { front: rows(Array.isArray(own.front) && own.front.length ? own.front : guess.front, own.floors || guess.floors) }), from: 'person' }) : guess,
@@ -244,13 +282,10 @@ async function work(order, place, onShape, light) {
     // the base of a home shows only the number, like the plate at the door. A picture of it does not tell the street
     plate = look.type === 'house' && place.address && place.name === place.address ? place.number : undefined,
     name = short(order.name ?? plate ?? place.name ?? place.tags.name ?? '');
-  const made = build(place, { name, font: bagel(), slab: base, look: asMapped ? null : look, paint: asMapped ? own : null, style }),
-    mesh = await join(made).catch((e) => {
-      if (/WebAssembly/.test(e.message))
-        throw fault('blocked', "The page's security policy blocks WebAssembly. Add 'wasm-unsafe-eval' to its script-src.");
-      throw e;
-    }),
-    info = {
+  const made = build(place, { name, font: bagel(), slab: base, look: asMapped ? null : look, paint: asMapped ? own : null, style });
+  return {
+    pieces: made.pieces,
+    info: {
       name,
       paper,
       base,
@@ -259,8 +294,8 @@ async function work(order, place, onShape, light) {
       mapped: asMapped,
       credit: [...(place.credit || MAP_CREDIT), ...(scanned ? [SCAN_CREDIT[place.scan.from?.store]].filter(Boolean) : [])],
       facts: { fromMap: made.real, guessed: made.guess, byHand: made.hand, published: place.form?.typed || [], measured: made.laser },
-    };
-  onShape({ mesh, info });
-  return { mesh, info, light: soften(mesh, await light(mesh, paper, order.rays || 22)) };
+    },
+  };
 }
-export { shade, soften };
+export { jobsOf, shapeJob };
+export { lamp } from './light.js';

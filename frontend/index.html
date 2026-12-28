@@ -11,6 +11,20 @@
   <title>Nearby3D · Any place in clay</title>
   <link rel="stylesheet" href="./clay-places.css">
   <script type="importmap">{"imports":{"three":"./vendor/three/three.module.js","three/addons/loaders/GLTFLoader.js":"./vendor/three/GLTFLoader.js"}}</script>
+  <!-- Every file that the first clay needs, asked for at once. Without this, the browser finds them one after another. -->
+  <link rel="modulepreload" href="./clay-places.js">
+  <link rel="modulepreload" href="./clay-fronts.js">
+  <link rel="modulepreload" href="./lib/location.js">
+  <link rel="modulepreload" href="./lib/clay/index.js">
+  <link rel="modulepreload" href="./lib/clay/client.js">
+  <link rel="modulepreload" href="./lib/clay/map.js">
+  <link rel="modulepreload" href="./lib/clay/search.js">
+  <link rel="modulepreload" href="./lib/clay/signs.js">
+  <link rel="modulepreload" href="./lib/clay/places.js">
+  <link rel="modulepreload" href="./lib/clay/table.js">
+  <link rel="modulepreload" href="./lib/clay/stage.js">
+  <link rel="modulepreload" href="./lib/clay/built/worker.js">
+  <link rel="modulepreload" href="./vendor/three/three.module.js">
 </head>
 <body class="molding">
 <main id="clay">

@@ -207,6 +207,7 @@ const sweep = () => {
 };
 const toLin = (h) => new Color(h);
 // stage: [wait after the stage before, spread, seconds per piece]. Slab, ground, streets, neighbours, walls, roofs, openings, trees and extras, name.
+// in seconds of the show: see PACE in table.js
 const STAGES = {
   1: [0.5, 0.1, 0.8],
   2: [0.35, 0.1, 0.6],

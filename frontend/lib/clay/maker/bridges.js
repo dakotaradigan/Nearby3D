@@ -46,7 +46,7 @@ const FACTS = [
   { name: 'Stari most', near: [43.337, 17.815], kind: 'arch', deck: 19, main: 27, arches: 1, stone: '#ddd3bf' },
 ];
 // a street that is called a bridge, in the languages of most maps
-const BRIDGE = /bridge|viaduct|br(ü|ue)cke|\bpont\b|\bponte\b|puente|viaduc|\bbrug\b|\bbro(n|en)?\b|\bmost\b|köprü|силта|silta|мост|міст|橋|桥|大橋|대교|γέφυρα|पुल/iu;
+export const BRIDGE = /bridge|viaduct|br(ü|ue)cke|\bpont\b|\bponte\b|puente|viaduc|\bbrug\b|\bbro(n|en)?\b|\bmost\b|köprü|силта|silta|мост|міст|橋|桥|大橋|대교|γέφυρα|पुल/iu;
 
 // a large shape that says how it is built is a bridge, also when the map files it under the supports, like the Sydney Harbour Bridge
 const built = (f) => f.type === 3 && !!tagsOf(f.props)['bridge:structure'] && f.props['@name'] && longWay(...f.geom)[0] > 120,

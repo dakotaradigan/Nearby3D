@@ -1,12 +1,12 @@
 // Real places as little clay mementos. See docs/clay.md.
 import { address, ask } from './client.js';
-export { createClayMap, findTowns } from './map.js';
+export { createClayMap, findTowns, prepareClayMap } from './map.js';
 export { findLandmarks, LANDMARKS } from './landmarks.js';
 export { findPlaces } from './search.js';
 export { SIGNS } from './signs.js';
 
 /** The version of this package. Show it where a person can see it, so a bug report tells which code ran. */
-export const VERSION = '0.16.0';
+export const VERSION = '0.17.0';
 
 /** Turn what a developer passes in into an order for the maker. */
 function order({ place, latitude, longitude, accuracy, heading, building, name, look, paper, base, tiles }) {
@@ -18,12 +18,22 @@ function order({ place, latitude, longitude, accuracy, heading, building, name, 
 /** Add the map data that an order still needs. */
 const gather = async (order, signal) => (order.place ? order : { ...order, place: await ask({ collect: order }, signal) });
 
+/** The place that is molded ahead, see `prepareClay`: { order, stop, made } */
+let ahead = null;
+const alike = (a, b) => Object.keys(a).every((k) => a[k] === b[k] || (k !== 'place' && JSON.stringify(a[k]) === JSON.stringify(b[k])));
+
 /** Mold in the background. `shape` resolves first, `light` a little later. `prepare` can add to the order when its map data is there. */
-function mold(options, signal, prepare = (all) => all) {
+function mold(options, signal, prepare) {
+  if (!prepare && ahead && alike(ahead.order, order(options))) {
+    const { made, stop } = ahead;
+    ahead = null;
+    signal?.addEventListener('abort', () => stop.abort(signal.reason), { once: true });
+    return made;
+  }
   let stands;
   const shape = new Promise((ok) => (stands = ok)),
     light = gather(order(options), signal)
-      .then(prepare)
+      .then(prepare || ((all) => all))
       .then((all) => ask({ mold: all }, signal, stands));
   const made = { options, lit: false, shape: Promise.race([shape, light.then(() => shape)]), light };
   light.then(
@@ -31,6 +41,24 @@ function mold(options, signal, prepare = (all) => all) {
     () => {},
   );
   return made;
+}
+
+/**
+ * Mold a place that a person will probably ask for next, for example while a card asks "Is it this one?".
+ * It is there at once when `show`, `createClayPlace` or `moldClay` asks for it with the same options. Only the last one is kept.
+ */
+export function prepareClay(options = {}) {
+  const next = order(options);
+  if (ahead && alike(ahead.order, next)) return;
+  ahead?.stop.abort(new DOMException('Another place came first.', 'AbortError'));
+  ahead = null; // so that `mold` starts a new one
+  const stop = new AbortController(),
+    made = mold(options, stop.signal),
+    mine = (ahead = { order: next, stop, made });
+  made.shape.catch(() => {}); // the person who asks for this place gets to hear it
+  made.light.catch(() => {
+    if (ahead === mine) ahead = null;
+  });
 }
 
 /** What an app gets to see of a molded place. */
@@ -120,6 +148,7 @@ export async function createClayPlace({
     );
   order(first); // say what is missing before anything is drawn
   signal?.throwIfAborted();
+  if (!scan) prepareClay(first); // the clay needs no 3D graphics, so it does not wait for them
   const [{ createTable }, { makeMemento }] = await Promise.all([import('./table.js'), import('./stage.js')]);
   signal?.throwIfAborted();
 

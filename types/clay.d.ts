@@ -240,11 +240,18 @@ export interface NearbyBuilding {
 export function createClayPlace(options: ClayPlaceOptions): Promise<ClayView>;
 /** Mold a place without showing it. Also runs in Node. */
 export function moldClay(options: ClaySource & { signal?: AbortSignal }): Promise<ClayPlace & { toGLB(): Promise<ArrayBuffer> }>;
+/**
+ * Mold a place that a person will probably ask for next, for example while a card asks "Is it this one?". `show`, `createClayPlace` or
+ * `moldClay` with the same options then has it at once. Only the last one is kept. It reads the same map data as making the place.
+ */
+export function prepareClay(options: ClaySource): void;
+/** Get the street map ready before a person opens it, so that `createClayMap` shows streets and buildings sooner. */
+export function prepareClayMap(options?: { tiles?: string | URL }): Promise<void>;
 /** The buildings, bridges, and landmarks around a position, best guess first. `sure` is false when the first two are too close to call. */
 export function findBuildings(options: ClayPosition & { limit?: number; /** Also list what is inside each building. */ shops?: boolean; /** Also give the house number and street of each building. */ addresses?: boolean; signal?: AbortSignal }): Promise<{ sure: boolean; buildings: NearbyBuilding[] }>;
 
 export interface ClayMapState {
-  /** found: `buildings` has the closest ones. empty: no building is close. error: the map did not answer. */
+  /** looking: the map is on its way. found: `buildings` has the closest ones. empty: no building is close. error: the map did not answer. */
   status: "looking" | "found" | "empty" | "error";
   /** A short sentence to show to a person. */
   message: string;
