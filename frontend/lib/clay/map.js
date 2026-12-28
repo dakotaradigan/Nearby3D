@@ -735,7 +735,7 @@ export async function createClayMap({
     flown.then(() => (down = true));
     wake(); // the person may want this building in clay
     try {
-      result = await ask({ find: { ...where, addresses: true } }, listeners.signal);
+      result = await ask({ find: { ...where, addresses: true, quick: !famous } }, listeners.signal);
     } catch (error) {
       if (mine === turn && !over) onState({ status: 'error', message: 'The map did not answer. Try again.', error, ...found() });
       return null;
@@ -758,7 +758,7 @@ export async function createClayMap({
     }
     return { sure: result.sure, buildings: near };
   }
-  /** Which shops and other places are in these buildings? This takes longer, because a city center has thousands. */
+  /** Which shops and other places are in these buildings, and is there a bridge? This takes longer, because a city center has thousands. */
   async function lookInside(where, mine, message, name) {
     const list = await ask({ find: { ...where, shops: true } }, listeners.signal).then(
       ({ buildings }) => buildings,
@@ -771,6 +771,11 @@ export async function createClayMap({
       },
       touched = chosen > 0 || shop,
       named = name && !touched && list.map((b) => [b, sameName(b.name, name) ? null : b.shops.find((s) => sameName(s.name, name))]).find(([b, s]) => s || sameName(b.name, name));
+    // a bridge takes its place among the buildings, unless the person already picked one
+    if (!touched && list.some((b) => b.sight && !near.some(({ id }) => id === b.id))) {
+      near = likely(list).map((b) => near.find(({ id }) => id === b.id) || { address: null, ...b });
+      if (!named) go({ ...where, across: around(near) });
+    }
     near = near.map(know);
     if (named) {
       // the point of a school is often in the middle of its field, so go by the name

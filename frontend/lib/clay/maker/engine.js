@@ -1,7 +1,7 @@
 // The maker's front door: a position or a place goes in, clay comes out. The same code runs in a browser worker, on the page, and in Node.
 import letters from 'nearby3d:letters';
 import { addresses, locate as locateIn, nearby as nearbyIn } from './addresses.js';
-import { bridges, gatherBridge } from './bridges.js';
+import { BRIDGE, bridges, gatherBridge } from './bridges.js';
 import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { allRoof, arena } from './forms.js';
@@ -89,8 +89,12 @@ const lookup = async (where) => {
   const [lat, lon] = spot(where),
     { accuracy = 10, heading = null, tiles } = where,
     map = await source(tiles),
-    [{ list: homes, sure }, spans] = await Promise.all([closest(map, lat, lon, { accuracy, heading }), bridges(map, lat, lon).catch(() => [])]),
-    sights = [...landmarks(lat, lon, where.name, where.building), ...spans],
+    marks = landmarks(lat, lon, where.name, where.building),
+    crossing = bridges(map, lat, lon).catch(() => []),
+    { list: homes, sure } = await closest(map, lat, lon, { accuracy, heading });
+  // to rule out a bridge takes a large piece of the map. Next to an ordinary building, a quick answer does not wait for it
+  if (where.quick && !marks.length && homes[0]?.distance < 25 && homes[0].props.class !== 'bridge_structure' && !BRIDGE.test(where.name || '')) return { map, lat, lon, list: homes, homes, sure };
+  const sights = [...marks, ...(await crossing)],
     // the steel towers of a bridge are a part of it, and so is the outline that the map draws for a landmark
     own = (b) =>
       sights.some((s) =>
