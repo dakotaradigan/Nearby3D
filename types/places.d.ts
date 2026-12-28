@@ -10,3 +10,5 @@ export const dicksDriveIn: ReadyPlace;
 export const helsinkiCathedral: ReadyPlace;
 export const annankatu24: ReadyPlace;
 export const helsinginPystygrilli: ReadyPlace;
+export const goldenGateBridge: ReadyPlace;
+export const statueOfLiberty: ReadyPlace;

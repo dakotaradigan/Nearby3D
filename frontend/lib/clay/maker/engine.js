@@ -1,11 +1,13 @@
 // The maker's front door: a position or a place goes in, clay comes out. The same code runs in a browser worker, on the page, and in Node.
 import letters from 'nearby3d:letters';
 import { addresses, locate as locateIn, nearby as nearbyIn } from './addresses.js';
+import { bridges, gatherBridge } from './bridges.js';
 import { build } from './build.js';
 import { backdrop, clean, fromMap, merge } from './look.js';
 import { allRoof, arena } from './forms.js';
 import { join, shade, soften } from './pack.js';
-import { closest, gather, mapTags } from './place.js';
+import { closest, gather, inPoly, mapTags } from './place.js';
+import { gatherSight, sights as landmarks, under } from './sights.js';
 import { boards as boardsOf, inside, known, signs as signsOf, written } from './shops.js';
 import { draw } from './street.js';
 import { newest, overture } from './tiles.js';
@@ -75,8 +77,15 @@ const lookup = async (where) => {
   const [lat, lon] = spot(where),
     { accuracy = 10, heading = null, tiles } = where,
     map = await source(tiles),
-    { list, sure } = await closest(map, lat, lon, { accuracy, heading });
-  return { map, lat, lon, list, sure };
+    [{ list: homes, sure }, spans] = await Promise.all([closest(map, lat, lon, { accuracy, heading }), bridges(map, lat, lon).catch(() => [])]),
+    sights = [...landmarks(lat, lon, where.name, where.building), ...spans],
+    // the steel towers of a bridge are a part of it, and so is the outline that the map draws for a landmark
+    own = (b) =>
+      sights.some((s) =>
+        s.sight === 'bridge' ? (b.props.class === 'bridge_structure' || /\b(tower|pylons?|pier|anchorage)\b/i.test(b.name || '')) && s.polys.some((p) => inPoly(p, ...b.middle)) : under(s, b.polys),
+      ),
+    list = sights.length ? [...homes.filter((b) => b.distance < 250 && !own(b)), ...sights].sort((a, b) => a.score - b.score) : homes;
+  return { map, lat, lon, list, homes: list.filter((b) => !b.sight), sure: sights.length ? sure && list[0] === homes[0] : sure };
 };
 
 /** The signs on a building from the map, and what people call it. `picked` is the name that a person came for. */
@@ -89,16 +98,17 @@ function named(b, shops = [], picked) {
 /** The buildings around a position, best guess first. With `shops`, also the shops and other places inside each one. With `addresses`, also its house number and street. */
 export const find = (where) =>
   onMap(async () => {
-    const { map, lat, lon, list, sure } = await lookup(where),
+    const { map, lat, lon, list, homes: buildings, sure } = await lookup(where),
       [shops, homes] = await Promise.all([
-        where.shops && inside(map, lat, lon, 130, list),
-        where.addresses && addresses(map, lat, lon, 130, list).catch(() => new Map()), // the list of addresses has gaps
+        where.shops && inside(map, lat, lon, 130, buildings),
+        where.addresses && addresses(map, lat, lon, 130, buildings).catch(() => new Map()), // the list of addresses has gaps
       ]);
     return {
       sure,
       buildings: list.slice(0, where.limit || 12).map((b) => ({
         id: b.id,
-        name: shops ? named(b, shops.get(b.id)).name : b.name || null,
+        name: shops && !b.sight ? named(b, shops.get(b.id)).name : b.name || null,
+        ...(b.sight && { sight: b.sight }),
         distance: Math.round(b.distance),
         height: parseFloat(b.props.height) || null,
         area: Math.round(b.size),
@@ -112,20 +122,21 @@ export const find = (where) =>
 /** Map data for one building and its surroundings. This is all the maker needs, so an app can keep it and mold the place again without the map. */
 export const collect = (where) =>
   onMap(async () => {
-    const { map, lat, lon, list } = await lookup(where),
+    const { map, lat, lon, list, homes: buildings } = await lookup(where),
       hit = where.building ? list.find((b) => b.id === where.building) : list[0];
     if (!hit)
       throw fault(
         'no-building',
         where.building ? 'That building is not near this position.' : 'The map shows no building within 120 metres of this position.',
       );
+    if (hit.sight) return { ...(await (hit.sight === 'bridge' ? gatherBridge : gatherSight)(map, lat, lon, hit)), name: where.name || hit.name, shops: [], boards: [], credit: MAP_CREDIT };
     const reach = 15 + Math.max(...hit.polys.flatMap((p) => p[0].map((q) => Math.hypot(...q)))),
       nothing = () => new Map(),
       [place, shops, homes] = await Promise.all([
         // a person outside sees the side that they face. A spot on the map, with accuracy 0, sees nothing: then the street decides
         gather(map, lat, lon, hit, { seenFrom: hit.distance < 1 || where.accuracy === 0 ? null : [0, 0] }),
-        inside(map, lat, lon, reach, list).catch(nothing),
-        addresses(map, lat, lon, reach, list).catch(nothing),
+        inside(map, lat, lon, reach, buildings).catch(nothing),
+        addresses(map, lat, lon, reach, buildings).catch(nothing),
       ]),
       mine = shops.get(hit.id) || [],
       { name, boards } = named(hit, mine, where.name),
@@ -220,13 +231,14 @@ async function work(order, place, onShape, light) {
     // nor does a shape that no look card can describe: a stadium bowl, or a building that is all roof
     // nor does a shape that a laser measured from the air (see ../scan.js)
     scanned = !place.crafted && place.scan?.parts?.length > 0,
-    unusual = !place.crafted && (arena(place) || allRoof(place.tags)),
+    // and so is a bridge, which is no building at all (see bridges.js)
+    unusual = !place.crafted && (!!place.form || arena(place) || allRoof(place.tags)),
     free = scanned || unusual,
     asMapped = !!(place.crafted || place.parts.length > 1 || free) && (!own || free || keepsShape(place, own)),
     // A measured building keeps the look that it has without the scan: its colors, its walls of brick or siding, its kind of windows.
     // So only the shape changes when the scan arrives. A building that the map draws piece by piece has no look card to keep
     style = scanned && !unusual && place.parts.length < 2 ? look : null,
-    picked = backdrop(look, place.id),
+    picked = backdrop(place.form ? { wall: { color: place.form.color || place.form.stone || '#cbb592' } } : look, place.id),
     paper = hex(order.paper) || hex(place.paper) || picked.paper,
     base = hex(order.base) || hex(place.base) || picked.slab,
     // the base of a home shows only the number, like the plate at the door. A picture of it does not tell the street
@@ -246,7 +258,7 @@ async function work(order, place, onShape, light) {
       look,
       mapped: asMapped,
       credit: [...(place.credit || MAP_CREDIT), ...(scanned ? [SCAN_CREDIT[place.scan.from?.store]].filter(Boolean) : [])],
-      facts: { fromMap: made.real, guessed: made.guess, byHand: made.hand, measured: made.laser },
+      facts: { fromMap: made.real, guessed: made.guess, byHand: made.hand, published: place.form?.typed || [], measured: made.laser },
     };
   onShape({ mesh, info });
   return { mesh, info, light: soften(mesh, await light(mesh, paper, order.rays || 22)) };

@@ -1,5 +1,6 @@
 // The "Where are you?" map: the whole world in clay colors, down to the outline of each building. See docs/clay.md.
 import { address, ask } from './client.js';
+import { LANDMARKS } from './landmarks.js';
 import { SIGNS } from './signs.js';
 
 const COLOR = {
@@ -46,6 +47,8 @@ const toEarth = (x, y) => ({
   latitude: (Math.atan(Math.sinh(Math.PI * (1 - 2 * y))) * 180) / Math.PI,
   longitude: ((((x % 1) + 1) % 1) * 360 - 180),
 });
+// the famous landmarks on the square world map
+const FAMOUS = LANDMARKS.map((place) => ({ place, at: toWorld(place) }));
 const plain = (text) =>
   text
     .normalize('NFD')
@@ -224,7 +227,9 @@ export async function createClayMap({
     chosen = 0,
     shop = null, // the shop or other place that the person picked, inside the chosen building
     pins = [], // the shops that the map shows now: { shop, x, y }
+    stars = [], // and the famous landmarks: { place, x, y }
     turn = 0,
+    called = null, // the name of the landmark that a person picked
     over = false;
   const middle = () => [(w + free.left - free.right) / 2, (h + free.top - free.bottom) / 2],
     metres = (y = cy) => EARTH / Math.cosh(Math.PI * (1 - 2 * y)), // the length of the world map at this height
@@ -468,6 +473,13 @@ export async function createClayMap({
     const up = Math.min(5, 1.2 + m * 1.6),
       block = (b, down) => {
         g.beginPath();
+        // the map has no outline for a landmark such as a statue: a large star says where it is
+        if (b.sight && b.sight !== 'bridge') {
+          const [x, y] = middleOf(b);
+          star(X + x * m, Y - y * m + down, 24);
+          g.fill();
+          return g.stroke();
+        }
         for (const polygon of b.outline)
           for (const ring of polygon) {
             ring.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](X + x * m, Y - y * m + down));
@@ -476,8 +488,9 @@ export async function createClayMap({
         g.fill('evenodd');
         g.stroke();
       };
-    if (m > 0.3)
-      for (let i = near.length - 1; i >= 0; i--) {
+    for (let i = near.length - 1; i >= 0; i--)
+      // a bridge is long, so it shows from farther away than a house
+      if (m > (near[i].sight ? 0.02 : 0.3)) {
         const mine = i === chosen,
           lift = up + (mine ? 5 : 2),
           [x, y] = middleOf(near[i]);
@@ -505,6 +518,7 @@ export async function createClayMap({
   /** Names, the most important first. A name that would cover another one waits until there is room. */
   function paintLabels(left, top, m, last) {
     pins = [];
+    stars = [];
     const taken = (free.avoid || []).map(([l, t, r, b]) => [l, t, r, b]),
       room = (x, y, wide, high) => {
         const box = [x - wide / 2 - 4, y - high / 2 - 3, x + wide / 2 + 4, y + high / 2 + 3];
@@ -521,6 +535,9 @@ export async function createClayMap({
       };
     g.textAlign = 'center';
     g.textBaseline = 'middle';
+    // between the coast and the streets a person looks for a town, so its name goes before a star
+    const late = m > 0.0004 && m < LEVELS[0][1];
+    if (!late) paintStars(left, top, m, room, write);
     if (m < LEVELS[0][1]) {
       g.font = `700 13px ${FONT}`;
       const many = 90 * (k / least()) ** 1.4; // from far away only the largest ones
@@ -541,6 +558,7 @@ export async function createClayMap({
         }
         if (count > 45) break;
       }
+      if (late) paintStars(left, top, m, room, write);
       return;
     }
     if (!last) return;
@@ -589,6 +607,44 @@ export async function createClayMap({
         write(name, 0, 0);
         g.restore();
       }
+  }
+
+  function star(x, y, size) {
+    for (let i = 0; i < 10; i++) {
+      const [r, a] = [i % 2 ? 0.46 * size : size, (i * Math.PI) / 5];
+      g.lineTo(x + r * Math.sin(a), y - r * Math.cos(a));
+    }
+    g.closePath();
+  }
+  /** Famous landmarks, as stars. Their names come when the map is close enough to tell them apart. */
+  function paintStars(left, top, m, room, write) {
+    const mine = here && toWorld(here);
+    g.font = `700 13px ${FONT}`;
+    for (const { place, at: spot } of FAMOUS) {
+      // where a person stands, the numbers of the buildings say enough
+      if (mine && Math.hypot(spot[0] - mine[0], spot[1] - mine[1]) * metres(mine[1]) < 700) continue;
+      const y = (spot[1] - top) * k;
+      // on a wide screen the world comes round again
+      for (let x = (spot[0] - left - Math.floor(spot[0] - left)) * k; x < w; x += k) {
+        if (!room(x, y, 16, 16)) continue;
+        g.beginPath();
+        star(x, y, 10);
+        g.lineJoin = 'round';
+        g.lineWidth = 4.5;
+        g.strokeStyle = COLOR.paper;
+        g.stroke();
+        g.lineWidth = 1.5;
+        g.strokeStyle = COLOR.nearSide;
+        g.stroke();
+        g.fillStyle = COLOR.near;
+        g.fill();
+        stars.push({ place, x, y });
+        if (m < 0.0004) continue;
+        const wide = g.measureText(place.name).width,
+          label = [[x, y + 23], [x, y - 23], [x + wide / 2 + 18, y], [x - wide / 2 - 18, y]].find(([tx, ty]) => room(tx, ty, wide, 13));
+        if (label) write(place.name, ...label);
+      }
+    }
   }
 
   /** Shops and other places: a round sign, and the name if there is room. The picked one first, then those in the chosen building, then the best known. */
@@ -655,14 +711,15 @@ export async function createClayMap({
    * Find the buildings closest to a position, and show them. With the `name` of a place, the building with that name comes first.
    * `tapped` is the shop on the map that the person tapped.
    */
-  async function stand({ latitude, longitude, accuracy = 0, heading, name }, tapped = null) {
+  async function stand({ latitude, longitude, accuracy = 0, heading, name, kind }, tapped = null) {
     const mine = ++turn,
-      where = { latitude, longitude, accuracy: accuracy || 5, heading, tiles: from };
+      where = { latitude, longitude, accuracy: accuracy || 5, heading, name, tiles: from },
+      famous = kind === 'landmark' && name;
     here = { latitude, longitude, accuracy };
     near = [];
     chosen = 0;
     shop = tapped && { ...tapped, at: [0, 0] };
-    onState({ status: 'looking', message: 'Looking for the closest building.', ...found() });
+    onState({ status: 'looking', message: 'Looking for what is closest.', ...found() });
     const arrived = go({ latitude, longitude, across: 220 });
     let result;
     try {
@@ -673,16 +730,17 @@ export async function createClayMap({
     }
     await arrived;
     if (mine !== turn || over) return null;
-    near = likely(result.buildings);
+    // a person who picks a landmark knows it by the name on the map, also where the map data has it in another language
+    const [first] = famous ? [result.buildings.find((b) => b.sight) || result.buildings[0]] : [];
+    near = likely(first ? [{ ...first, name: famous }, ...result.buildings.filter((b) => b !== first)] : result.buildings);
+    called = first && famous;
     if (near.length) {
-      // close enough to see all three, and far enough to see the street
-      const reach = Math.max(18, ...near.map((b) => b.distance + Math.sqrt(b.area)));
-      go({ latitude, longitude, across: clamp(reach * 2.8, 100, 260) });
-      const message = accuracy > 25 ? 'Your phone is not sure where you are. Check the building.' : 'Tap another building if this one is wrong.';
+      go({ latitude, longitude, across: around(near) });
+      const message = accuracy > 25 ? 'Your phone is not sure where you are. Check that it is the right one.' : 'Tap another one if this one is wrong.';
       onState({ status: 'found', message, ...found() });
-      lookInside(where, mine, message, name);
+      lookInside(where, mine, message, famous ? null : name);
     } else {
-      onState({ status: 'empty', message: 'There is no building within 120 meters. Tap closer to one.', ...found() });
+      onState({ status: 'empty', message: 'There is no building or bridge within 120 meters. Tap closer to one.', ...found() });
     }
     return { sure: result.sure, buildings: near };
   }
@@ -695,7 +753,7 @@ export async function createClayMap({
     if (mine !== turn || over) return;
     const know = (b) => {
         const { name = b.name, shops = null } = list.find(({ id }) => id === b.id) || {};
-        return { ...b, name, shops };
+        return { ...b, name: called && b === near[0] ? called : name, shops };
       },
       touched = chosen > 0 || shop,
       named = name && !touched && list.map((b) => [b, sameName(b.name, name) ? null : b.shops.find((s) => sameName(s.name, name))]).find(([b, s]) => s || sameName(b.name, name));
@@ -706,11 +764,16 @@ export async function createClayMap({
         old = near.find(({ id }) => id === building.id);
       near = [old || { address: null, ...building }, ...near.filter((b) => b !== old)].slice(0, 3);
       shop = inIt || null;
-      const reach = Math.max(18, ...near.map((b) => b.distance + Math.sqrt(b.area)));
-      go({ ...where, across: clamp(reach * 2.8, 100, 260) });
+      go({ ...where, across: around(near) });
     }
     draw();
     onState({ status: 'found', message, ...found() });
+  }
+  /** How much of the map to show: close enough to see all three buildings, and far enough to see the street. A bridge is seen from farther away. */
+  function around(list) {
+    const reach = Math.max(18, ...list.filter((b) => !b.sight).map((b) => b.distance + Math.sqrt(b.area))),
+      long = list[0].sight ? Math.max(...list[0].outline.flatMap(([ring]) => ring.map((p) => Math.hypot(...p)))) : 0;
+    return Math.max(clamp(reach * 2.8, 100, 260), Math.min(long * 3.4, 9000));
   }
   /** The closest three. Sheds only if there is nothing else, and one full-size building even if a few huts are closer. */
   function likely(list) {
@@ -726,7 +789,7 @@ export async function createClayMap({
     chosen = i;
     shop = near[i].shops?.find((s) => s.id === shopId) || null;
     draw();
-    onState({ status: 'found', message: 'Tap another building if this one is wrong.', ...found() });
+    onState({ status: 'found', message: 'Tap another one if this one is wrong.', ...found() });
   }
   function clear() {
     turn++;
@@ -739,7 +802,9 @@ export async function createClayMap({
   /** Far out, a tap comes closer. Near the ground, it says "I am here". */
   function tap(px, py) {
     const m = zoomed(),
-      [x, y] = at(px, py);
+      [x, y] = at(px, py),
+      famous = stars.findLast((s) => Math.hypot(s.x - px, s.y - py) < 17);
+    if (famous) return stand(famous.place);
     if (m >= CLOSE) {
       const pin = pins.findLast((p) => Math.hypot(p.x - px, p.y - py) < 20);
       if (pin) {

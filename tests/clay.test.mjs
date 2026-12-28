@@ -6,13 +6,15 @@ import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import * as nearby3d from "nearby3d";
 import * as places from "nearby3d/places";
 import { PbfWriter } from "pbf";
-import { createClayMap, createClayPlace, findBuildings, findPlaces, findTowns, moldClay, SIGNS } from "nearby3d/clay";
+import { createClayMap, createClayPlace, findBuildings, findLandmarks, findPlaces, findTowns, LANDMARKS, moldClay, SIGNS } from "nearby3d/clay";
 import { addresses, becomes, locate, nearby, sameStreet } from "../frontend/lib/clay/maker/addresses.js";
+import { bridges, gatherBridge } from "../frontend/lib/clay/maker/bridges.js";
 import { build } from "../frontend/lib/clay/maker/build.js";
 import { allRoof, arena, landmark } from "../frontend/lib/clay/maker/forms.js";
 import { clean, fromMap } from "../frontend/lib/clay/maker/look.js";
 import { closest, gather, mapTags } from "../frontend/lib/clay/maker/place.js";
 import { LOGOS, logoOf } from "../frontend/lib/clay/maker/logos.js";
+import { gatherSight, SIGHTS, sights, under } from "../frontend/lib/clay/maker/sights.js";
 import { boards, inside, known, shop, signs } from "../frontend/lib/clay/maker/shops.js";
 import { decodePlaces, toLatLon } from "../frontend/lib/clay/maker/tiles.js";
 import { readAddress } from "../frontend/lib/clay/search.js";
@@ -100,7 +102,7 @@ test("a new color keeps the shape of a building that is mapped in parts", async 
 });
 
 test("every ready-made place carries its colors and its map credit", () => {
-  assert.equal(Object.keys(places).length, 7);
+  assert.equal(Object.keys(places).length, 9);
   for (const place of Object.values(places)) {
     assert.match(place.paper, /^#[0-9a-f]{6}$/);
     assert.match(place.base, /^#[0-9a-f]{6}$/);
@@ -344,6 +346,9 @@ test("a search sends no more than the words and a rough area, and explains itsel
   // a street without the house does not hide behind a house of the same number in another town
   features = [point({ osm_key: "highway", type: "street", name: "Broad Street", city: "Seattle", ...home }), point({ osm_key: "building", type: "house", housenumber: "400", street: "Broad Street", city: "Tacoma", ...home })];
   assert.deepEqual((await findPlaces("400 Broad St")).map(({ name, area }) => `${name}, ${area}`), ["400 Broad Street, Tacoma, Washington, United States", "Broad Street, Seattle, Washington, United States"]);
+  // a bridge is a place to stand on, and no street to look along
+  features = [point({ osm_key: "highway", type: "street", name: "Aurora Bridge", city: "Seattle", ...home }), point({ osm_key: "highway", type: "street", name: "Bridge Street", city: "Seattle", ...home })];
+  assert.deepEqual((await findPlaces("bridge")).map(({ name, kind }) => [name, kind]), [["Aurora Bridge", "place"], ["Bridge Street", "street"]]);
   t.mock.method(globalThis, "fetch", async () => new Response("", { status: 503 }));
   await assert.rejects(findPlaces("Lincoln"), { code: "search" });
   await assert.rejects(findPlaces("Lincoln", { signal: AbortSignal.abort() }), { name: "AbortError" });
@@ -497,7 +502,7 @@ test("a home can have two wall colors, stone, a narrow roof and a window that st
 
 // ---------- shapes that are not a box with a roof ----------
 const kinds = (made, kind) => made.pieces.filter(piece => piece.kind === kind);
-const topOf = pieces => Math.max(...pieces.flatMap(piece => Array.from({ length: piece.pos.length / 3 }, (_, i) => piece.pos[i * 3 + 1])));
+const topOf = pieces => pieces.reduce((top, { pos }) => { for (let i = 1; i < pos.length; i += 3) top = Math.max(top, pos[i]); return top; }, -Infinity);
 const shaped = place => build({ areas: [], buildings: [], roads: [], points: [], parts: [], lat: 0, lon: 0, front: [0, -1], ground: "paved", ...place }, { name: "" });
 const oval = (a, b, n = 28) => Array.from({ length: n }, (_, i) => [Math.cos(i / n * 2 * Math.PI) * a, Math.sin(i / n * 2 * Math.PI) * b]);
 
@@ -626,4 +631,88 @@ test("a stadium with mapped stands gets rows of seats where the map has them", (
   const walls = kinds(covered, "wall"), cover = walls.sort((a, b) => bottom(b) - bottom(a))[0];
   assert.equal(walls.length, 6);
   assert(bottom(cover) > topOf(kinds(covered, "roof")), "the roof floats over the highest row of seats");
+});
+
+// ---------- big things that are not buildings ----------
+/** A stand-in for the map around 0°, 0°. `layers`: lists of features by layer, in meters: x to the east, y to the north. */
+const world = layers => {
+  const zooms = { base: 13, buildings: 14, transportation: 14, places: 14 }, across = 40075016.7;
+  return { layer: async (theme, x, y, name) => {
+    const n = 2 ** zooms[theme], unit = across / n / 4096;
+    const features = (layers[name] || []).map(({ type = 3, props, rings }) => ({ type, props, geom: rings.map(ring => ring.map(([e, u]) => [e / unit + (n / 2 - x) * 4096, -u / unit + (n / 2 - y) * 4096])) }));
+    // like the real map: a tile holds only what touches it
+    return { extent: 4096, features: features.filter(({ geom }) => [0, 1].every(k => geom.flat().some(p => p[k] >= 0) && geom.flat().some(p => p[k] <= 4096))) };
+  } };
+};
+const flatBox = (x0, y0, x1, y1) => [[x0, y0], [x1, y0], [x1, y1], [x0, y1], [x0, y0]];
+const crossing = (id, name, kind, rings, more = {}) => ({ props: { id, subtype: "bridge", class: "bridge", "@name": name, source_tags: JSON.stringify({ man_made: "bridge", ...(kind && { "bridge:structure": kind }) }), ...more }, rings });
+
+test("a bridge is found from its road and from the shore, and a footbridge without a name is not", async () => {
+  const map = world({
+    infrastructure: [
+      crossing("long", "Harbor Bridge", "suspension", [flatBox(100, -10, 1300, 10)]),
+      crossing("nameless", undefined, null, [flatBox(100, 60, 200, 64)]),
+      crossing("short", "Duck Bridge", null, [flatBox(150, -60, 170, -56)]),
+    ],
+    building: [{ props: { id: "home", height: 6 }, rings: [flatBox(20, 20, 32, 30)] }],
+  });
+  const at = async (x, y) => bridges(map, ...toLatLon(.5 + x / 40075016.7, .5 - y / 40075016.7));
+  assert.deepEqual((await at(700, 0)).map(({ id, name, sight, distance }) => [id, name, sight, distance]), [["long", "Harbor Bridge", "bridge", 0]]);
+  const [shore, ...others] = await at(40, 0);
+  assert(shore.id === "long" && Math.abs(shore.distance - 60) < 2 && !others.length, "60 meters from its end");
+  assert.deepEqual(await at(-200, 0), [], "too far away");
+});
+
+test("a bridge is molded as a bridge: towers and ropes for one kind, an arch for another, and no walls or windows", async () => {
+  const water = [{ props: { id: "bay", subtype: "ocean" }, rings: [flatBox(200, -3000, 1200, 3000)] }];
+  const made = {};
+  for (const [kind, y] of [["suspension", 0], ["arch", 40], ["beam", 80]]) {
+    const map = world({ infrastructure: [crossing(kind, "Harbor Bridge", kind, [flatBox(100, y - 10, 1300, y + 10)])], water }), here = toLatLon(.5 + 700 / 40075016.7, .5 - y / 40075016.7);
+    const [bridge] = await bridges(map, ...here), place = await gatherBridge(map, ...here, bridge);
+    assert.equal(place.form.sight, "bridge");
+    assert(Math.abs(place.form.length - 1200) < 15 && Math.abs(place.form.width - 20) < 3, `${kind}: ${place.form.length} by ${place.form.width}`);
+    assert(place.areas.some(area => area.kind === "water"), "the water below it is on the base");
+    // plain data: an app can store it and mold it again
+    made[kind] = shaped(JSON.parse(JSON.stringify(place)));
+    for (const piece of made[kind].pieces) assert(piece.pos.length && piece.pos.every(Number.isFinite), `${kind}: ${piece.kind}`);
+    assert(!kinds(made[kind], "wall").length && !kinds(made[kind], "window").length && !kinds(made[kind], "roof").length, `${kind} has no parts of a house`);
+    assert(made[kind].guess.length, "what the map does not say is a guess");
+  }
+  const reach = place => topOf(place.pieces.filter(({ kind }) => !/tree|leaf|trunk|boat|sail/.test(kind)));
+  assert(reach(made.suspension) > reach(made.beam) + .1, "towers stand over the road");
+  const shapes = place => new Set(place.pieces.map(({ kind }) => kind));
+  assert(shapes(made.suspension).size && [...shapes(made.suspension)].join() !== [...shapes(made.beam)].join());
+});
+
+test("a landmark made by hand stands at its real place, and takes the outline of the map with it", async () => {
+  assert.equal(new Set(SIGHTS.map(({ id }) => id)).size, SIGHTS.length);
+  for (const { name, at: [lat, lon] } of SIGHTS) {
+    assert.deepEqual(sights(lat, lon).map(sight => [sight.name, sight.distance]), [[name, 0]]);
+    const star = LANDMARKS.find(place => place.name === name);
+    assert(star && star.latitude === lat && star.longitude === lon, `${name} is a star on the map`);
+  }
+  const eye = SIGHTS.find(({ name }) => name === "London Eye"), [lat, lon] = eye.at;
+  assert.deepEqual(sights(lat + .01, lon), [], "1.1 km away it is not what a person means");
+  assert.equal(sights(lat + .01, lon, "The London Eye")[0].id, eye.id, "but it is for a person who typed its name");
+  assert.equal(sights(lat + .01, lon, "", eye.id)[0].id, eye.id, "and for one who picked it");
+  const [sight] = sights(lat, lon);
+  assert(under(sight, [[flatBox(-10, -10, 10, 10)]]) && !under(sight, [[flatBox(60, 60, 90, 90)]]));
+  const place = await gatherSight(world({}), lat, lon, sight), made = shaped(JSON.parse(JSON.stringify(place)));
+  assert.equal(place.form.sight, "wheel");
+  assert(!kinds(made, "wall").length && !kinds(made, "roof").length);
+  assert(topOf(made.pieces) > 1, "it is taller than its base is wide");
+  assert.deepEqual(made.hand, ["The shape"]);
+});
+
+test("a famous landmark is found by the start of its name, and nothing is sent", () => {
+  const names = (text, options) => findLandmarks(text, options).map(({ name }) => name);
+  assert.deepEqual(names("golden g"), ["Golden Gate Bridge"]);
+  assert.deepEqual(names("the golden gate"), ["Golden Gate Bridge"]);
+  assert.deepEqual(names("OPERA"), ["Sydney Opera House"]);
+  assert.deepEqual(names("oresund"), ["Øresund Bridge"]);
+  assert.deepEqual(names("i-90"), ["Lacey V. Murrow Memorial Bridge"]);
+  assert.equal(names("bridge", { limit: 5 }).length, 5);
+  for (const text of ["", "go", "olden gate", "400 broad st"]) assert.deepEqual(names(text), [], text);
+  assert.equal(new Set(LANDMARKS.map(({ name }) => name)).size, LANDMARKS.length);
+  for (const { name, kind, area, latitude, longitude } of LANDMARKS) assert(name && area && kind === "landmark" && Math.abs(latitude) < 85 && Math.abs(longitude) < 180, name);
 });

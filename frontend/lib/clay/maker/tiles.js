@@ -139,7 +139,15 @@ export async function around(source, lat, lon, reach, wanted) {
         for (const f of l ? l.features : []) {
           const geom = f.geom.map((ring) => ring.map((p) => [(x / n + p[0] * k - wx) * scale, (wy - (y / n + p[1] * k)) * scale]));
           if (f.type !== 3 && !geom.some((ring) => ring.some((p) => Math.abs(p[0]) < reach && Math.abs(p[1]) < reach))) continue;
-          list.push({ type: f.type, props: f.props, geom, tile: `${x}/${y}` });
+          // a shape that runs over the edge of its tile goes on in the next one: `cut` is how far away that edge is
+          const over = [0, 1].map((i) => [f.geom.some((r) => r.some((p) => p[i] <= 0)), f.geom.some((r) => r.some((p) => p[i] >= l.extent))]),
+            edges = [
+              over[0][0] && Math.abs(x / n - wx),
+              over[0][1] && Math.abs((x + 1) / n - wx),
+              over[1][0] && Math.abs(y / n - wy),
+              over[1][1] && Math.abs((y + 1) / n - wy),
+            ].filter((d) => d !== false);
+          list.push({ type: f.type, props: f.props, geom, tile: `${x}/${y}`, ...(edges.length && { cut: Math.max(...edges) * scale }) });
         }
       }
     }),
